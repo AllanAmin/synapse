@@ -1,11 +1,24 @@
 const fs = require('fs');
-const JSZip = require('jszip');
+const path = require('path');
 
 const BANGLA = /[ঀ-৿]/;
 const CONTENT_NAME = 'syn-content';
 const DEFAULT_BANGLA_FONT = 'Nirmala UI';
 const FONT_PART = /^ppt\/(slides|slideLayouts|slideMasters)\/[^/]+\.xml$/;
 const SLIDE_PART = /^ppt\/slides\/slide\d+\.xml$/;
+
+/**
+ * jszip ships inside pptxgenjs, but a global install may not expose it at the top level, so it
+ * is looked up beside pptxgenjs too. Loaded only when a deck needs finishing, so a plain deck
+ * never depends on it.
+ */
+const loadZip = () => {
+  try {
+    return require('jszip');
+  } catch {
+    return require(require.resolve('jszip', { paths: [path.dirname(require.resolve('pptxgenjs'))] }));
+  }
+};
 
 const fadeOne = (id, index, ids) => {
   const nodeType = index === 0 ? 'clickEffect' : 'withEffect';
@@ -58,8 +71,9 @@ const useBanglaFont = (xml, font) => xml.replace(/<a:cs typeface="[^"]*"/g, `<a:
  * Rewrites a saved deck: Bangla text gets a Bangla-capable complex-script font while Latin text
  * keeps the template's font, and, when asked, slides fade in and their content appears on click.
  */
-const finish = async (file, { animate = false, banglaFont = DEFAULT_BANGLA_FONT } = {}) => {
-  const zip = await JSZip.loadAsync(fs.readFileSync(file));
+const finish = async (file, { animate = false, bangla: hasBangla = false, banglaFont = DEFAULT_BANGLA_FONT } = {}) => {
+  if (!animate && !hasBangla) return { bangla: false, animated: false };
+  const zip = await loadZip().loadAsync(fs.readFileSync(file));
   const parts = Object.keys(zip.files).filter((name) => FONT_PART.test(name));
   const texts = await Promise.all(parts.map((name) => zip.file(name).async('string')));
   const bangla = texts.some((xml, index) => SLIDE_PART.test(parts[index]) && BANGLA.test(xml));
@@ -72,4 +86,4 @@ const finish = async (file, { animate = false, banglaFont = DEFAULT_BANGLA_FONT 
   return { bangla, animated: animate };
 };
 
-module.exports = { finish, CONTENT_NAME };
+module.exports = { finish, BANGLA, CONTENT_NAME };

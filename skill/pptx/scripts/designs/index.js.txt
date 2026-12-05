@@ -4,7 +4,7 @@ const pattern = require('./pattern.js.txt');
 const numbered = require('./numbered.js.txt');
 const grid = require('./grid.js.txt');
 const report = require('./report.js.txt');
-const { finish } = require('./finish.js.txt');
+const { finish, BANGLA } = require('./finish.js.txt');
 const { candidates } = require('./fit.js.txt');
 
 const FAMILIES = { sidepanel, storybook, pattern, numbered, grid, report };
@@ -43,9 +43,21 @@ const create = ({ family, palette, topic, mood, avoid = [], animate = false, ban
     random,
   });
   const deck = FAMILIES[chosen.family].create({ ...options, palette: chosen.palette, design: `${chosen.family}/${chosen.palette}`, random });
+  let bangla = BANGLA.test(`${options.title ?? ''} ${topic ?? ''}`);
+  const watched = Object.fromEntries(
+    Object.entries(deck)
+      .filter(([name, method]) => name !== 'save' && typeof method === 'function')
+      .map(([name, method]) => [
+        name,
+        (slideOptions) => {
+          bangla = bangla || BANGLA.test(JSON.stringify(slideOptions ?? {}));
+          return method(slideOptions);
+        },
+      ]),
+  );
   const save = async (fileName) => {
     const written = await deck.save(fileName);
-    await finish(fileName, { animate, banglaFont });
+    await finish(fileName, { animate, bangla, banglaFont });
     return written;
   };
   return {
@@ -53,6 +65,7 @@ const create = ({ family, palette, topic, mood, avoid = [], animate = false, ban
     palette: chosen.palette,
     reason: { topics: chosen.topics, moods: chosen.moods },
     ...deck,
+    ...watched,
     save,
   };
 };

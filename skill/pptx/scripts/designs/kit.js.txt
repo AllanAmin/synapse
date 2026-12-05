@@ -537,7 +537,173 @@ const kit = ({ pres, family, theme, fonts, random = Math.random }) => {
     requireImage('closing', image, alt);
   };
 
+  const arrow = (slide, kind, x, y, w, h) =>
+    slide.addShape(pres.shapes[kind], { x, y, w, h, fill: { color: theme.accent }, line: { color: theme.accent, width: 0 } });
+
+  const flowBox = (slide, item, x, y, w, h, sizes) => {
+    box(slide, x, y, w, h);
+    badge(slide, item.icon ?? 'LuArrowRight', x + 0.25, y + 0.25, 0.55);
+    slide.addText(titledRuns(item, sizes[0], sizes[1]), { x: x + 0.25, y: y + 0.95, w: w - 0.5, h: h - 1.1, margin: 0, fontFace: fonts.body, valign: 'top' });
+  };
+
+  const flowAcross = (area, items, bottom) => {
+    const gap = 0.6;
+    const w = (area.w - gap * (items.length - 1)) / items.length;
+    items.forEach((item, index) => {
+      const x = area.x + index * (w + gap);
+      flowBox(area.slide, item, x, area.y, w, bottom, items.length === 4 ? [18, 15] : [22, 17]);
+      if (index < items.length - 1) arrow(area.slide, 'RIGHT_ARROW', x + w + 0.12, area.y + bottom / 2 - 0.17, gap - 0.24, 0.34);
+    });
+  };
+
+  const flowDown = (area, items, bottom) => {
+    const gap = 0.35;
+    const h = (bottom - gap * (items.length - 1)) / items.length;
+    items.forEach((item, index) => {
+      const y = area.y + index * (h + gap);
+      box(area.slide, area.x, y, area.w, h);
+      badge(area.slide, item.icon ?? 'LuArrowDown', area.x + 0.2, y + (h - 0.5) / 2, 0.5);
+      area.slide.addText(titledRuns(item, 18, 15), { x: area.x + 0.9, y, w: area.w - 1.1, h, margin: 0, fontFace: fonts.body, valign: 'middle' });
+      if (index < items.length - 1) arrow(area.slide, 'DOWN_ARROW', area.x + 0.32, y + h + 0.04, 0.26, gap - 0.08);
+    });
+  };
+
+  const flow = (area, { items, result }) => {
+    const bottom = result ? area.h - 1.3 : area.h;
+    (area.w / items.length >= 2.3 ? flowAcross : flowDown)(area, items.map(normalize), bottom);
+    if (!result) return 'flow';
+    const w = Math.min(area.w * 0.55, 5.2);
+    const x = area.x + (area.w - w) / 2;
+    arrow(area.slide, 'DOWN_ARROW', area.x + area.w / 2 - 0.17, area.y + bottom + 0.08, 0.34, 0.34);
+    area.slide.addText(result, {
+      shape: pres.shapes.ROUNDED_RECTANGLE,
+      rectRadius: 0.08,
+      x,
+      y: area.y + area.h - 0.8,
+      w,
+      h: 0.8,
+      margin: 0,
+      fill: { color: theme.accent },
+      fontFace: fonts.head,
+      fontSize: 20,
+      bold: true,
+      color: theme.onAccent,
+      align: 'center',
+      valign: 'middle',
+    });
+    return 'flow';
+  };
+
+  const checkFlow = ({ items, result }) => {
+    requireItems(where('flow items'), items, 2, 4);
+    items.forEach((item) => {
+      const { text, title } = normalize(item);
+      requireFit(where('flow item'), text, 12, 70);
+      if (title) requireChars(where('flow title'), title, 24);
+    });
+    if (result) requireChars(where('flow result'), result, 40);
+  };
+
+  const agenda = (area, { items }) => {
+    const columnsCount = items.length > 4 && area.w >= 9 ? 2 : 1;
+    const perColumn = Math.ceil(items.length / columnsCount);
+    const rowH = Math.min(1.0, area.h / perColumn);
+    const textSize = perColumn > 5 ? 18 : 22;
+    const gutter = 0.5;
+    const width = (area.w - gutter * (columnsCount - 1)) / columnsCount;
+    items.forEach((item, index) => {
+      const column = Math.floor(index / perColumn);
+      const x = area.x + column * (width + gutter);
+      const y = area.y + (index % perColumn) * rowH + (area.h - rowH * perColumn) / 2;
+      box(area.slide, x, y + 0.08, 0.75, rowH - 0.16, { fill: theme.accent, line: null, radius: 0.06 });
+      label(area.slide, String(index + 1).padStart(2, '0'), { x, y: y + 0.08, w: 0.75, h: rowH - 0.16, fontFace: fonts.head, fontSize: textSize, bold: true, color: theme.onAccent, align: 'center', valign: 'middle' });
+      label(area.slide, item, { x: x + 0.95, y, w: width - 0.95, h: rowH, fontSize: textSize, color: theme.title, valign: 'middle' });
+      if (index % perColumn < perColumn - 1 && index < items.length - 1) {
+        area.slide.addShape(pres.shapes.LINE, { x: x + 0.95, y: y + rowH, w: width - 0.95, h: 0, line: { color: theme.cardLine ?? theme.accent, width: 0.75 } });
+      }
+    });
+    return 'agenda';
+  };
+
+  const checkAgenda = ({ items }) => {
+    requireItems(where('agenda items'), items, 3, 8);
+    items.forEach((item) => requireFit(where('agenda item'), item, 7, 45));
+  };
+
+  const quote = (area, { quote: text, author, role }) => {
+    box(area.slide, area.x, area.y, area.w, area.h, { line: null });
+    label(area.slide, '“', { x: area.x + 0.35, y: area.y + 0.1, w: 1.2, h: 1.3, fontFace: 'Georgia', fontSize: 110, bold: true, color: theme.accent });
+    label(area.slide, text, { x: area.x + 0.6, y: area.y + 1.15, w: area.w - 1.2, h: area.h - 2.4, fontFace: fonts.head, fontSize: text.length <= 90 ? 32 : 26, color: theme.title, valign: 'middle' });
+    if (!author) return 'quote';
+    area.slide.addText(
+      [
+        { text: author, options: { bold: true, fontSize: 20, color: theme.title, breakLine: !!role } },
+        ...(role ? [{ text: role, options: { fontSize: 16, color: theme.body } }] : []),
+      ],
+      { x: area.x + 0.6, y: area.y + area.h - 1.1, w: area.w - 1.2, h: 0.9, margin: 0, fontFace: fonts.body, valign: 'middle' },
+    );
+    return 'quote';
+  };
+
+  const checkQuote = ({ quote: text, author, role }) => {
+    requireFit(where('quote text'), text, 28, 160);
+    if (author) requireChars(where('quote author'), author, 40);
+    if (role) requireChars(where('quote role'), role, 60);
+  };
+
+  const initials = (name) =>
+    String(name)
+      .split(/\s+/)
+      .filter((part) => /^\p{L}/u.test(part))
+      .slice(0, 2)
+      .map((part) => part[0].toUpperCase())
+      .join('');
+
+  const team = (area, { members }) => {
+    const perRow = members.length <= 4 ? members.length : 3;
+    const rows = Math.ceil(members.length / perRow);
+    const gap = 0.3;
+    const w = (area.w - gap * (perRow - 1)) / perRow;
+    const slot = (area.h - gap * (rows - 1)) / rows;
+    const size = Math.min(1.5, w * 0.5, slot * 0.45);
+    const h = Math.min(slot, size + 1.9);
+    const top = area.y + (area.h - (h * rows + gap * (rows - 1))) / 2;
+    members.forEach((member, index) => {
+      const x = area.x + (index % perRow) * (w + gap);
+      const y = top + Math.floor(index / perRow) * (h + gap);
+      box(area.slide, x, y, w, h);
+      const px = x + (w - size) / 2;
+      const py = y + 0.25;
+      if (member.image) {
+        placeCover(area.slide, member.image, member.alt ?? member.name, px, py, size, size, true);
+      } else {
+        circle(area.slide, px, py, size, theme.accent);
+        label(area.slide, initials(member.name), { x: px, y: py, w: size, h: size, fontFace: fonts.head, fontSize: Math.round(size * 26), bold: true, color: theme.onAccent, align: 'center', valign: 'middle' });
+      }
+      area.slide.addText(
+        [
+          { text: member.name, options: { bold: true, fontSize: w < 2.6 || h < 2.6 ? 16 : 20, color: theme.title, breakLine: !!member.role } },
+          ...(member.role ? [{ text: member.role, options: { fontSize: w < 2.6 || h < 2.6 ? 13 : 16, color: theme.body } }] : []),
+        ],
+        { x: x + 0.15, y: py + size + 0.15, w: w - 0.3, h: h - size - 0.55, margin: 0, fontFace: fonts.body, align: 'center', valign: 'top' },
+      );
+    });
+    return 'team';
+  };
+
+  const checkTeam = ({ members }) => {
+    requireItems(where('team members'), members, 2, 6);
+    members.forEach((member) => {
+      requireChars(where('team name'), member.name, 28);
+      if (member.role) requireChars(where('team role'), member.role, 40);
+    });
+  };
+
   const content = {
+    flow: [checkFlow, flow],
+    agenda: [checkAgenda, agenda],
+    quote: [checkQuote, quote],
+    team: [checkTeam, team],
     points: [checkPoints, points],
     definition: [checkDefinition, definition],
     compare: [checkCompare, compare],

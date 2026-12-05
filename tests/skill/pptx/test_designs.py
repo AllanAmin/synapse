@@ -194,6 +194,42 @@ d.save(%s).then(() => {
     assert result.stdout.strip() == 'report'
 
 
+@pytest.mark.parametrize('family', ['sidepanel', 'storybook', 'grid'])
+def test_agenda_flow_quote_and_team_slides(design, family, tmp_path):
+    path = tmp_path / 'deck.pptx'
+    script = """
+const { create } = require(%s);
+const d = create({ title: 'T', family: %s });
+d.agenda({ heading: 'Agenda', items: ['One', 'Two', 'Three', 'Four', 'Five'] });
+d.flow({ heading: 'Flow', items: [{ title: 'A', text: 'First' }, { title: 'B', text: 'Second' }, { title: 'C', text: 'Third' }], result: 'Done' });
+d.quote({ heading: 'Quote', quote: 'A short line worth repeating.', author: 'Someone', role: 'Somewhere' });
+d.team({ heading: 'Team', members: [{ name: 'Md. Al Amin', role: 'Lead' }, { name: 'Second Person' }] });
+d.save(%s).then(() => process.exit(0));
+""" % (design, json.dumps(family), json.dumps(path.as_posix()))
+    result = node(script)
+    assert result.returncode == 0, result.stderr
+    slides = list(Presentation(str(path)).slides)
+    assert len(slides) == 4
+    texts = [' '.join(shape.text_frame.text for shape in slide.shapes if shape.has_text_frame) for slide in slides]
+    assert 'Five' in texts[0] and 'Done' in texts[1] and 'Someone' in texts[2]
+    assert 'MA' in texts[3] and 'SP' in texts[3]
+
+
+@pytest.mark.parametrize(
+    'call, expected',
+    [
+        ("d.agenda({ heading: 'H', items: ['a', 'b'] });", 'needs 3-8 items'),
+        ("d.flow({ heading: 'H', items: [{ title: 'x'.repeat(25), text: 'a' }, 'b'] });", 'limit is 24'),
+        ("d.quote({ heading: 'H', quote: 'x'.repeat(161) });", 'limit is 160'),
+        ("d.team({ heading: 'H', members: Array(7).fill({ name: 'A' }) });", 'needs 2-6 items'),
+    ],
+)
+def test_new_slide_limits_are_enforced(design, call, expected):
+    result = node(OVER_BUDGET % (design, call))
+    assert result.returncode != 0
+    assert expected in result.stderr
+
+
 def test_unknown_family_is_rejected(design):
     result = node("require(%s).create({ title: 'T', family: 'nope' });" % design)
     assert result.returncode != 0

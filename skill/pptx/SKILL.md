@@ -111,6 +111,10 @@ d.chart({ heading, kicker, type: 'bar', labels, series: [{ name, values }], take
 d.table({ heading, kicker, header, rows });
 d.picture({ heading, kicker, path, alt, caption });
 d.closing({ heading, kicker, items, contact, image, alt });
+d.agenda({ heading, items });                                      // 3–8 section names
+d.flow({ heading, kicker, items: [{ title, text, icon }], result }); // 2–4 stages joined by arrows
+d.quote({ heading, quote, author, role });
+d.team({ heading, members: [{ name, role, image, alt }] });        // 2–6 people; initials without a photo
 d.save('/mnt/data/deck.pptx').then(() => console.log(d.family, d.palette));
 ```
 

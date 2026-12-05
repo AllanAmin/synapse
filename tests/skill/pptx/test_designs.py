@@ -202,7 +202,7 @@ const { create } = require(%s);
 const d = create({ title: 'T', family: %s });
 d.agenda({ heading: 'Agenda', items: ['One', 'Two', 'Three', 'Four', 'Five'] });
 d.flow({ heading: 'Flow', items: [{ title: 'A', text: 'First' }, { title: 'B', text: 'Second' }, { title: 'C', text: 'Third' }], result: 'Done' });
-d.quote({ heading: 'Quote', quote: 'A short line worth repeating.', author: 'Someone', role: 'Somewhere' });
+d.quote({ heading: 'Quote', quote: 'A short line worth repeating.', author: 'Someone', role: 'Somewhere', source: 'https://example.org/talk' });
 d.team({ heading: 'Team', members: [{ name: 'Md. Al Amin', role: 'Lead' }, { name: 'Second Person' }] });
 d.save(%s).then(() => process.exit(0));
 """ % (design, json.dumps(family), json.dumps(path.as_posix()))
@@ -212,6 +212,7 @@ d.save(%s).then(() => process.exit(0));
     assert len(slides) == 4
     texts = [' '.join(shape.text_frame.text for shape in slide.shapes if shape.has_text_frame) for slide in slides]
     assert 'Five' in texts[0] and 'Done' in texts[1] and 'Someone' in texts[2]
+    assert 'Source: https://example.org/talk' in texts[2]
     assert 'MA' in texts[3] and 'SP' in texts[3]
 
 
@@ -222,6 +223,10 @@ d.save(%s).then(() => process.exit(0));
         ("d.flow({ heading: 'H', items: [{ title: 'x'.repeat(25), text: 'a' }, 'b'] });", 'limit is 24'),
         ("d.quote({ heading: 'H', quote: 'x'.repeat(161) });", 'limit is 160'),
         ("d.team({ heading: 'H', members: Array(7).fill({ name: 'A' }) });", 'needs 2-6 items'),
+        ("d.quote({ heading: 'H', quote: 'Words nobody said.', author: 'A Famous Person' });", 'needs a source'),
+        ("d.team({ heading: 'H', members: [{ name: 'Md. Al Amin' }, { name: 'Team Member Two' }] });", 'looks like a placeholder'),
+        ("d.team({ heading: 'H', members: [{ name: 'Person 1' }, { name: 'Person 2' }] });", 'looks like a placeholder'),
+        ("d.team({ heading: 'H', members: [{ name: '[Name]' }, { name: 'John Doe' }] });", 'looks like a placeholder'),
     ],
 )
 def test_new_slide_limits_are_enforced(design, call, expected):
@@ -307,3 +312,20 @@ d.save(%s).then(() => process.exit(0));
     result = node(script)
     assert result.returncode == 0, result.stderr
     assert len(Presentation(str(tmp_path / 'story.pptx')).slides) == 3
+
+
+def test_real_names_and_unattributed_quotes_are_accepted(design, tmp_path):
+    path = tmp_path / 'deck.pptx'
+    script = """
+const { create } = require(%s);
+const d = create({ title: 'T', family: 'grid' });
+d.quote({ heading: 'Idea', quote: 'Build small, measure, then grow.' });
+d.quote({ heading: 'User words', quote: 'Our students deserve better tools.', author: 'Head of IT', source: 'user' });
+d.team({ heading: 'Team', members: [{ name: 'Md. Al Amin' }, { name: 'মোঃ রহিম উদ্দিন' }, { name: 'Membership Lead' }] });
+d.save(%s).then(() => process.exit(0));
+""" % (design, json.dumps(path.as_posix()))
+    result = node(script)
+    assert result.returncode == 0, result.stderr
+    texts = [' '.join(shape.text_frame.text for shape in slide.shapes if shape.has_text_frame) for slide in Presentation(str(path)).slides]
+    assert 'Source:' not in texts[1]
+    assert 'Head of IT' in texts[1]

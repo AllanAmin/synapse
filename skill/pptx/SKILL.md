@@ -113,7 +113,7 @@ d.picture({ heading, kicker, path, alt, caption });
 d.closing({ heading, kicker, items, contact, image, alt });
 d.agenda({ heading, items });                                      // 3–8 section names
 d.flow({ heading, kicker, items: [{ title, text, icon }], result }); // 2–4 stages joined by arrows
-d.quote({ heading, quote, author, role });
+d.quote({ heading, quote, author, role, source });                 // source required with an author
 d.team({ heading, members: [{ name, role, image, alt }] });        // 2–6 people; initials without a photo
 d.save('/mnt/data/deck.pptx').then(() => console.log(d.family, d.palette));
 ```
@@ -156,6 +156,21 @@ d.save('/mnt/data/deck.pptx').then(() => console.log(d.family, d.palette));
   always with `alt` text. Without one, leave the field out; the template still looks complete.
   Pass `family: 'storybook'` when most slides should carry a large picture.
 - **Charts** stay native and editable. Use `chart` whenever the content has numbers to compare.
+- **When to use agenda, flow, quote and team.** Use them when the content calls for them, even
+  if the user did not name them, and never as filler:
+  - `agenda`: a deck of eight or more slides, or when the user asks for an outline. Put it right
+    after the cover, and list the deck's real section names in order.
+  - `flow`: a process, pipeline or cause-and-effect chain, where each stage leads to the next.
+    Plain parallel points belong in `points`; numbered instructions belong in `steps`.
+  - `quote`: only a real quotation, word for word, from a source you can name: the user's
+    message, a document they gave, or a page you read. Pass that source as `source` (`'user'`,
+    the document's name, or the page's URL; a URL or document name is printed small on the
+    slide). Never invent a quotation or attach a real person's name to words they did not say.
+    With no real quotation, use `definition` or `points` for the idea instead.
+  - `team`: only with the names the user gave you. Never fill in placeholder names such as
+    "Team Member" or "Person 1"; the template rejects them. With no names, leave the team slide
+    out and mention in the final response that it can be added once the names are known. Leave
+    `role` out rather than guessing one.
 - **Bangla text:** pass `fonts: { head, body }` to `create` with a font that covers Bangla
   (`fc-list :lang=bn` lists them).
 - **Fall back** to a hand-written pptxgenjs script, following the gotchas below, if `require`

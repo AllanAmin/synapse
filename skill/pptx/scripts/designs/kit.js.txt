@@ -1,0 +1,599 @@
+const {
+  iconImage,
+  coverImage,
+  FALLBACK_ICON,
+  requireFit,
+  requireChars,
+  requireItems,
+} = require('./base.js.txt');
+
+const normalize = (item) => (typeof item === 'string' ? { text: item } : item);
+
+const VARIANTS = {
+  points: [
+    { key: 'cards', shape: 'columns', fits: (n, w) => w / n >= 2.3 },
+    { key: 'grid', shape: 'grid', fits: (n, w) => n === 4 && w >= 7.5 },
+    { key: 'feature', shape: 'feature', fits: (n, w) => n === 3 && w >= 9 },
+    { key: 'hub', shape: 'hub', fits: (n, w) => n === 4 && w >= 10.5 },
+    { key: 'strip', shape: 'strip', fits: (n, w) => w / n >= 2.3 },
+    { key: 'rows', shape: 'rows', fits: () => true },
+  ],
+  steps: [
+    { key: 'columns', shape: 'columns', fits: (n, w) => w / n >= 2.4 },
+    { key: 'timeline', shape: 'timeline', fits: (n, w) => w / n >= 2.4 },
+    { key: 'ladder', shape: 'ladder', fits: () => true },
+  ],
+  stats: [
+    { key: 'tiles', shape: 'columns', fits: () => true },
+    { key: 'open', shape: 'open', fits: (n, w) => w / n >= 2.4 },
+  ],
+  compare: [
+    { key: 'cards', shape: 'columns', fits: () => true },
+    { key: 'versus', shape: 'versus', fits: (n, w) => w >= 7.5 },
+  ],
+  closing: [
+    { key: 'rows', shape: 'rows', fits: () => true },
+    { key: 'cards', shape: 'columns', fits: (n, w) => w / n >= 2.3 },
+    { key: 'strip', shape: 'strip', fits: (n, w) => w / n >= 2.3 },
+  ],
+};
+
+const kit = ({ pres, family, theme, fonts, random = Math.random }) => {
+  const pending = [];
+  const shapeUses = {};
+  let lastShape = null;
+  const where = (name) => `${family}.${name}`;
+
+  const choose = (name, count, layout, width) => {
+    const variants = VARIANTS[name].filter((variant) => variant.fits(count, width));
+    if (layout) {
+      const forced = variants.find((variant) => variant.key === layout);
+      if (!forced) {
+        throw new Error(`${where(name)}: layout "${layout}" does not fit ${count} items. Use one of: ${variants.map((variant) => variant.key).join(', ')}`);
+      }
+      return forced;
+    }
+    const fresh = variants.filter((variant) => variant.shape !== lastShape);
+    const pool = fresh.length ? fresh : variants;
+    const fewest = Math.min(...pool.map((variant) => shapeUses[variant.shape] ?? 0));
+    const least = pool.filter((variant) => (shapeUses[variant.shape] ?? 0) === fewest);
+    return least[Math.floor(random() * least.length)];
+  };
+
+  const label = (slide, text, options) =>
+    slide.addText(text, { margin: 0, fontFace: fonts.body, color: theme.body, ...options });
+
+  const placeIcon = (slide, name, color, x, y, size) =>
+    pending.push(async () =>
+      slide.addImage({ data: await iconImage(name ?? FALLBACK_ICON, color), x, y, w: size, h: size, altText: '' }),
+    );
+
+  const placeCover = (slide, path, alt, x, y, w, h, rounding = false) =>
+    pending.push(async () =>
+      slide.addImage({ data: await coverImage(path, w, h), x, y, w, h, rounding, altText: alt }),
+    );
+
+  const box = (slide, x, y, w, h, options = {}) => {
+    const { fill = theme.card, line = theme.cardLine, radius = 0.08, transparency = 0 } = options;
+    slide.addShape(pres.shapes.ROUNDED_RECTANGLE, {
+      x,
+      y,
+      w,
+      h,
+      rectRadius: radius,
+      fill: { color: fill, transparency },
+      line: line ? { color: line, width: 1 } : { color: fill, width: 0, transparency },
+    });
+  };
+
+  const circle = (slide, x, y, size, fill, line = null) =>
+    slide.addShape(pres.shapes.OVAL, {
+      x,
+      y,
+      w: size,
+      h: size,
+      fill: { color: fill },
+      line: line ? { color: line, width: 1.5 } : { color: fill, width: 0 },
+    });
+
+  const connector = (slide, x1, y1, x2, y2) =>
+    slide.addShape(pres.shapes.LINE, {
+      x: Math.min(x1, x2),
+      y: Math.min(y1, y2),
+      w: Math.max(Math.abs(x2 - x1), 0.001),
+      h: Math.max(Math.abs(y2 - y1), 0.001),
+      flipV: (x2 - x1) * (y2 - y1) < 0,
+      line: { color: theme.cardLine ?? theme.accent, width: 1.5 },
+    });
+
+  const badge = (slide, name, x, y, size) => {
+    box(slide, x, y, size, size, { fill: theme.accent, line: null, radius: 0.06 });
+    placeIcon(slide, name, theme.onAccent, x + size * 0.2, y + size * 0.2, size * 0.6);
+  };
+
+  const number = (slide, value, x, y, size) => {
+    circle(slide, x, y, size, theme.accent);
+    label(slide, String(value), { x, y, w: size, h: size, fontFace: fonts.head, fontSize: Math.round(size * 32), bold: true, color: theme.onAccent, align: 'center', valign: 'middle' });
+  };
+
+  const columns = (area, count, draw, gutter = 0.3) => {
+    const width = (area.w - gutter * (count - 1)) / count;
+    Array.from({ length: count }).forEach((_, index) =>
+      draw(index, area.x + index * (width + gutter), width),
+    );
+  };
+
+  const titledRuns = (item, titleSize, textSize) => [
+    ...(item.title ? [{ text: item.title, options: { bold: true, fontSize: titleSize, color: theme.title, breakLine: true, paraSpaceAfter: 6 } }] : []),
+    { text: item.text, options: { fontSize: textSize, color: theme.body } },
+  ];
+
+  const requireImage = (name, image, alt) => {
+    if (image && !alt) throw new Error(`${where(name)}: alt text is required with image`);
+  };
+
+  const rows = (area, items, fallback) => {
+    const narrow = area.w < 6;
+    const size = narrow ? 0.55 : 0.65;
+    const rowH = Math.min(1.35, area.h / items.length);
+    const startY = area.y + (area.h - rowH * items.length) / 2;
+    items.map(normalize).forEach((item, index) => {
+      const y = startY + index * rowH;
+      badge(area.slide, item.icon ?? fallback, area.x, y + (rowH - size) / 2, size);
+      const runs = item.title
+        ? titledRuns(item, narrow ? 18 : 24, narrow ? 15 : 20)
+        : [{ text: item.text, options: { fontSize: narrow ? 18 : 24, color: theme.body } }];
+      area.slide.addText(runs, { x: area.x + size + 0.3, y, w: area.w - size - 0.3, h: rowH, margin: 0, fontFace: fonts.body, valign: 'middle' });
+    });
+  };
+
+  const cards = (area, items, fallback) => {
+    const compact = area.h < 4.4;
+    const size = compact ? 0.55 : 0.75;
+    const inset = compact ? 0.15 : 0.3;
+    const textTop = compact ? 0.8 : 1.25;
+    const textSize = items.length <= 3 ? 22 : 18;
+    columns(area, items.length, (index, x, width) => {
+      const item = normalize(items[index]);
+      box(area.slide, x, area.y, width, area.h);
+      badge(area.slide, item.icon ?? fallback, x + 0.3, area.y + inset, size);
+      area.slide.addText(titledRuns(item, 24, textSize), { x: x + 0.3, y: area.y + textTop, w: width - 0.6, h: area.h - textTop - 0.15, margin: 0, fontFace: fonts.body, valign: 'top' });
+    });
+  };
+
+  const tile = (slide, item, x, y, w, h, fallback, sizes = [22, 18]) => {
+    box(slide, x, y, w, h);
+    badge(slide, item.icon ?? fallback, x + 0.25, y + 0.25, 0.6);
+    slide.addText(titledRuns(item, sizes[0], sizes[1]), { x: x + 1.05, y: y + 0.15, w: w - 1.3, h: h - 0.3, margin: 0, fontFace: fonts.body, valign: 'middle' });
+  };
+
+  const grid = (area, items, fallback) => {
+    const gap = 0.3;
+    const w = (area.w - gap) / 2;
+    const h = (area.h - gap) / 2;
+    items.map(normalize).forEach((item, index) =>
+      tile(area.slide, item, area.x + (index % 2) * (w + gap), area.y + Math.floor(index / 2) * (h + gap), w, h, fallback),
+    );
+  };
+
+  const feature = (area, items, fallback) => {
+    const [first, ...rest] = items.map(normalize);
+    const gap = 0.3;
+    const bigW = area.w * 0.45;
+    box(area.slide, area.x, area.y, bigW, area.h, { fill: theme.accent, line: null });
+    placeIcon(area.slide, first.icon ?? fallback, theme.onAccent, area.x + 0.4, area.y + 0.4, 0.9);
+    area.slide.addText(
+      [
+        ...(first.title ? [{ text: first.title, options: { bold: true, fontSize: 28, color: theme.onAccent, breakLine: true, paraSpaceAfter: 10 } }] : []),
+        { text: first.text, options: { fontSize: 22, color: theme.onAccent } },
+      ],
+      { x: area.x + 0.4, y: area.y + 1.55, w: bigW - 0.8, h: area.h - 1.85, margin: 0, fontFace: fonts.body, valign: 'top' },
+    );
+    const smallH = (area.h - gap) / 2;
+    rest.forEach((item, index) =>
+      tile(area.slide, item, area.x + bigW + gap, area.y + index * (smallH + gap), area.w - bigW - gap, smallH, fallback),
+    );
+  };
+
+  const hub = (area, items, fallback) => {
+    const hubSize = 1.7;
+    const gap = 0.3;
+    const w = (area.w - hubSize - gap * 2) / 2;
+    const h = (area.h - gap) / 2;
+    const cx = area.x + area.w / 2;
+    const cy = area.y + area.h / 2;
+    items.map(normalize).forEach((item, index) => {
+      const x = index % 2 === 0 ? area.x : area.x + area.w - w;
+      const y = area.y + Math.floor(index / 2) * (h + gap);
+      connector(area.slide, cx, cy, index % 2 === 0 ? x + w : x, y + h / 2);
+      tile(area.slide, item, x, y, w, h, fallback, [20, 16]);
+    });
+    circle(area.slide, cx - hubSize / 2, cy - hubSize / 2, hubSize, theme.accent);
+    placeIcon(area.slide, 'LuSparkles', theme.onAccent, cx - 0.4, cy - 0.4, 0.8);
+  };
+
+  const strip = (area, items, fallback) => {
+    const size = 1.05;
+    columns(area, items.length, (index, x, width) => {
+      const item = normalize(items[index]);
+      circle(area.slide, x + width / 2 - size / 2, area.y + 0.15, size, theme.accent);
+      placeIcon(area.slide, item.icon ?? fallback, theme.onAccent, x + width / 2 - 0.3, area.y + 0.15 + size / 2 - 0.3, 0.6);
+      area.slide.addText(titledRuns(item, items.length === 4 ? 20 : 24, items.length === 4 ? 16 : 20), {
+        x: x + 0.1,
+        y: area.y + size + 0.4,
+        w: width - 0.2,
+        h: area.h - size - 0.5,
+        margin: 0,
+        fontFace: fonts.body,
+        align: 'center',
+        valign: 'top',
+      });
+    });
+  };
+
+  const points = (area, { lead, items, image, alt, layout }) => {
+    const body = lead ? { ...area, y: area.y + 0.8, h: area.h - 0.8 } : area;
+    if (lead) label(area.slide, lead, { x: area.x, y: area.y - 0.05, w: area.w, h: 0.8, fontSize: 20, valign: 'top' });
+    if (image) {
+      const imageW = area.w * 0.4;
+      placeCover(area.slide, image, alt, area.x + area.w - imageW, body.y, imageW, body.h);
+      rows({ ...body, w: area.w - imageW - 0.4 }, items, 'LuCheck');
+      return 'split';
+    }
+    const variant = choose('points', items.length, layout, body.w);
+    ({ cards, grid, feature, hub, strip, rows })[variant.key](body, items, 'LuCheck');
+    return variant.shape;
+  };
+
+  const checkPoints = ({ lead, items, image, alt }) => {
+    requireItems(where('points items'), items, 2, 4);
+    items.forEach((item) => {
+      const { text, title } = normalize(item);
+      requireFit(where('points item'), text, 12, 70);
+      if (title) requireChars(where('points title'), title, 32);
+    });
+    if (lead) requireFit(where('points lead'), lead, 14, 80);
+    requireImage('points', image, alt);
+  };
+
+  const definition = (area, { statement, example, exampleLabel, exampleIcon }) => {
+    label(area.slide, statement, { x: area.x, y: area.y, w: area.w, h: 1.9, fontFace: fonts.head, fontSize: 28, color: theme.title, valign: 'middle' });
+    if (!example) return 'statement';
+    const y = area.y + area.h - 2.3;
+    box(area.slide, area.x, y, area.w, 2.3);
+    badge(area.slide, exampleIcon ?? 'LuLightbulb', area.x + 0.3, y + 0.8, 0.7);
+    area.slide.addText(
+      [
+        { text: exampleLabel ?? 'Example', options: { bold: true, fontSize: 18, color: theme.title, breakLine: true } },
+        { text: example, options: { fontSize: 20, color: theme.body } },
+      ],
+      { x: area.x + 1.25, y: y + 0.15, w: area.w - 1.5, h: 2.0, margin: 0, fontFace: fonts.body, valign: 'middle' },
+    );
+    return 'statement';
+  };
+
+  const checkDefinition = ({ statement, example }) => {
+    requireFit(where('definition statement'), statement, 20, 120);
+    if (example) requireFit(where('definition example'), example, 20, 110);
+  };
+
+  const compareSide = (area, side, index, x, width) => {
+    box(area.slide, x, area.y, width, area.h);
+    badge(area.slide, side.icon ?? (index === 0 ? 'LuCircleCheck' : 'LuCircleX'), x + 0.3, area.y + 0.3, 0.6);
+    label(area.slide, side.label, { x: x + 1.1, y: area.y + 0.2, w: width - 1.35, h: 0.8, fontFace: fonts.head, fontSize: width - 1.35 >= 3.6 ? 24 : 18, bold: true, color: theme.title, valign: 'middle' });
+    area.slide.addText(
+      side.items.map((item, itemIndex) => ({
+        text: item,
+        options: { bullet: { indent: 18 }, breakLine: itemIndex < side.items.length - 1, paraSpaceAfter: 12, fontSize: side.items.length <= 3 ? 22 : 18, color: theme.body },
+      })),
+      { x: x + 0.35, y: area.y + 1.2, w: width - 0.7, h: area.h - 1.4, margin: 0, fontFace: fonts.body, valign: 'top' },
+    );
+  };
+
+  const compare = (area, { left, right, layout }) => {
+    const variant = choose('compare', 2, layout, area.w);
+    const versus = variant.key === 'versus';
+    columns(area, 2, (index, x, width) => compareSide(area, [left, right][index], index, x, width), versus ? 1.2 : 0.3);
+    if (!versus) return variant.shape;
+    const size = 1.0;
+    const cx = area.x + area.w / 2 - size / 2;
+    const cy = area.y + area.h / 2 - size / 2;
+    circle(area.slide, cx, cy, size, theme.accent);
+    label(area.slide, 'VS', { x: cx, y: cy, w: size, h: size, fontFace: fonts.head, fontSize: 24, bold: true, color: theme.onAccent, align: 'center', valign: 'middle' });
+    return variant.shape;
+  };
+
+  const checkCompare = ({ left, right }) =>
+    [left, right].forEach((side) => {
+      requireChars(where('compare label'), side.label, 24);
+      requireItems(where('compare items'), side.items, 2, 4);
+      side.items.forEach((item) => requireFit(where('compare item'), item, 10, 60));
+    });
+
+  const stepColumns = (area, items) => {
+    const titleSize = items.length === 4 ? 22 : 26;
+    const detailSize = items.length === 4 ? 17 : 22;
+    columns(area, items.length, (index, x, width) => {
+      const item = items[index];
+      box(area.slide, x, area.y, width, area.h);
+      label(area.slide, String(index + 1).padStart(2, '0'), { x: x + 0.3, y: area.y + 0.3, w: 1.2, h: 0.5, fontFace: fonts.head, fontSize: 22, bold: true, color: theme.accent });
+      placeIcon(area.slide, item.icon ?? 'LuArrowRight', theme.title, x + width - 0.85, area.y + 0.28, 0.55);
+      area.slide.addShape(pres.shapes.LINE, { x: x + 0.3, y: area.y + 1.0, w: width - 0.6, h: 0, line: { color: theme.accent, width: 1.25 } });
+      label(area.slide, item.title, { x: x + 0.3, y: area.y + 1.15, w: width - 0.6, h: 1.0, fontFace: fonts.head, fontSize: titleSize, bold: true, color: theme.title, valign: 'top' });
+      label(area.slide, item.detail, { x: x + 0.3, y: area.y + 2.2, w: width - 0.6, h: area.h - 2.35, fontSize: detailSize, valign: 'top' });
+    });
+  };
+
+  const timeline = (area, items) => {
+    const lineY = area.y + 0.9;
+    const size = 0.8;
+    const width = area.w / items.length;
+    area.slide.addShape(pres.shapes.LINE, { x: area.x + width / 2, y: lineY, w: area.w - width, h: 0, line: { color: theme.cardLine ?? theme.accent, width: 2.5 } });
+    items.forEach((item, index) => {
+      const cx = area.x + width * index + width / 2;
+      number(area.slide, index + 1, cx - size / 2, lineY - size / 2, size);
+      placeIcon(area.slide, item.icon ?? 'LuArrowRight', theme.accent, cx - 0.25, area.y + 1.55, 0.5);
+      label(area.slide, item.title, { x: cx - width / 2 + 0.15, y: area.y + 2.2, w: width - 0.3, h: 0.85, fontFace: fonts.head, fontSize: items.length === 4 ? 22 : 24, bold: true, color: theme.title, align: 'center', valign: 'top' });
+      label(area.slide, item.detail, { x: cx - width / 2 + 0.15, y: area.y + 3.1, w: width - 0.3, h: area.h - 3.15, fontSize: items.length === 4 ? 17 : 20, align: 'center', valign: 'top' });
+    });
+  };
+
+  const ladder = (area, items) => {
+    const rowH = Math.min(1.45, area.h / items.length);
+    const startY = area.y + (area.h - rowH * items.length) / 2;
+    items.forEach((item, index) => {
+      const y = startY + index * rowH;
+      const indent = index * 0.35;
+      box(area.slide, area.x + indent, y, area.w - indent, rowH - 0.15);
+      number(area.slide, index + 1, area.x + indent + 0.2, y + (rowH - 0.15 - 0.7) / 2, 0.7);
+      area.slide.addText(
+        [
+          { text: item.title, options: { bold: true, fontSize: 22, color: theme.title, breakLine: true } },
+          { text: item.detail, options: { fontSize: 17, color: theme.body } },
+        ],
+        { x: area.x + indent + 1.15, y, w: area.w - indent - 1.95, h: rowH - 0.15, margin: 0, fontFace: fonts.body, valign: 'middle' },
+      );
+      placeIcon(area.slide, item.icon ?? 'LuArrowRight', theme.accent, area.x + area.w - 0.7, y + (rowH - 0.15 - 0.45) / 2, 0.45);
+    });
+  };
+
+  const steps = (area, { items, layout }) => {
+    const variant = choose('steps', items.length, layout, area.w);
+    ({ columns: stepColumns, timeline, ladder })[variant.key](area, items);
+    return variant.shape;
+  };
+
+  const checkSteps = ({ items }) => {
+    requireItems(where('steps items'), items, 2, 4);
+    items.forEach((item) => {
+      requireChars(where('steps title'), item.title, 22);
+      requireFit(where('steps detail'), item.detail, 16, 90);
+    });
+  };
+
+  const fitValue = (value, width, largest) =>
+    Math.min(largest, Math.floor(((width - 0.3) * 72) / (Math.max(String(value).length, 3) * 0.62)));
+
+  const statTiles = (area, items, cardH) => {
+    columns(area, items.length, (index, x, width) => {
+      const item = items[index];
+      const valueSize = fitValue(item.value, width, [72, 60, 50, 40][items.length - 1]);
+      box(area.slide, x, area.y, width, cardH);
+      placeIcon(area.slide, item.icon ?? 'LuTarget', theme.accent, x + width / 2 - 0.28, area.y + 0.25, 0.56);
+      label(area.slide, item.value, { x: x + 0.15, y: area.y + 0.85, w: width - 0.3, h: 1.1, fontFace: fonts.head, fontSize: valueSize, bold: true, color: theme.title, align: 'center', valign: 'middle' });
+      label(area.slide, item.label, { x: x + 0.15, y: area.y + 2.0, w: width - 0.3, h: cardH - 2.1, fontSize: width < 2.2 ? 14 : 18, align: 'center', valign: 'top' });
+    });
+  };
+
+  const statOpen = (area, items, cardH) => {
+    columns(area, items.length, (index, x, width) => {
+      const item = items[index];
+      const valueSize = fitValue(item.value, width, [88, 72, 60, 48][items.length - 1]);
+      if (index > 0) area.slide.addShape(pres.shapes.LINE, { x: x - 0.15, y: area.y + 0.3, w: 0, h: cardH - 0.6, line: { color: theme.cardLine ?? theme.accent, width: 1.25 } });
+      label(area.slide, item.value, { x, y: area.y + 0.3, w: width, h: 1.5, fontFace: fonts.head, fontSize: valueSize, bold: true, color: theme.accent, align: 'center', valign: 'middle' });
+      placeIcon(area.slide, item.icon ?? 'LuTarget', theme.title, x + width / 2 - 0.22, area.y + 1.9, 0.44);
+      label(area.slide, item.label, { x: x + 0.2, y: area.y + 2.45, w: width - 0.4, h: cardH - 2.5, fontSize: 18, align: 'center', valign: 'top' });
+    });
+  };
+
+  const stats = (area, { items, takeaway, layout }) => {
+    const cardH = takeaway ? area.h - 1.45 : area.h;
+    const variant = choose('stats', items.length, layout, area.w);
+    (variant.key === 'open' ? statOpen : statTiles)(area, items, cardH);
+    if (!takeaway) return variant.shape;
+    if (variant.key === 'open') {
+      box(area.slide, area.x, area.y + cardH + 0.1, area.w, 1.3, { line: null });
+      label(area.slide, takeaway, { x: area.x + 0.35, y: area.y + cardH + 0.1, w: area.w - 0.7, h: 1.3, fontSize: 22, color: theme.title, valign: 'middle' });
+      return variant.shape;
+    }
+    label(area.slide, takeaway, { x: area.x, y: area.y + cardH + 0.15, w: area.w, h: 1.3, fontSize: 24, color: theme.title, valign: 'middle' });
+    return variant.shape;
+  };
+
+  const checkStats = ({ items, takeaway }) => {
+    requireItems(where('stats items'), items, 1, 4);
+    items.forEach((item) => {
+      requireChars(where('stats value'), item.value, 6);
+      requireFit(where('stats label'), item.label, 8, 45);
+    });
+    if (takeaway) requireFit(where('stats takeaway'), takeaway, 18, 100);
+  };
+
+  const chart = (area, { type = 'bar', labels, series, takeaway, source }) => {
+    const stacked = area.w < 9;
+    const frameBox = stacked
+      ? { x: area.x, y: area.y + 1.25, w: area.w, h: area.h - 1.25 }
+      : { x: area.x + 3.9, y: area.y, w: area.w - 3.9, h: area.h };
+    label(area.slide, takeaway, stacked
+      ? { x: area.x, y: area.y, w: area.w, h: 1.1, fontFace: fonts.head, fontSize: 24, color: theme.title, valign: 'middle' }
+      : { x: area.x, y: area.y, w: 3.6, h: area.h, fontFace: fonts.head, fontSize: 26, color: theme.title, valign: 'middle' });
+    box(area.slide, frameBox.x, frameBox.y, frameBox.w, frameBox.h, { fill: theme.chartFill ?? theme.card });
+    area.slide.addChart(
+      pres.charts[type.toUpperCase()],
+      series.map((item) => ({ name: item.name, labels, values: item.values })),
+      {
+        x: frameBox.x + 0.15,
+        y: frameBox.y + 0.15,
+        w: frameBox.w - 0.3,
+        h: source ? frameBox.h - 0.7 : frameBox.h - 0.3,
+        chartColors: theme.chart.slice(0, series.length),
+        showValue: true,
+        dataLabelFontSize: 16,
+        dataLabelColor: theme.chartText ?? theme.body,
+        catAxisLabelFontSize: 15,
+        catAxisLabelColor: theme.chartText ?? theme.body,
+        valAxisHidden: true,
+        valGridLine: { style: 'none' },
+        catGridLine: { style: 'none' },
+        showLegend: series.length > 1,
+        legendPos: 'b',
+        legendFontSize: 15,
+        legendColor: theme.chartText ?? theme.body,
+      },
+    );
+    if (source) label(area.slide, source, { x: frameBox.x + 0.2, y: frameBox.y + frameBox.h - 0.45, w: frameBox.w - 0.4, h: 0.3, fontSize: 11, color: theme.muted });
+    return 'chart';
+  };
+
+  const checkChart = ({ labels, series, takeaway }) => {
+    requireItems(where('chart labels'), labels, 2, 8);
+    requireItems(where('chart series'), series, 1, 3);
+    requireFit(where('chart takeaway'), takeaway, 22, 120);
+  };
+
+  const table = (area, { header, rows: data }) => {
+    const rowH = Math.min(0.85, area.h / (data.length + 1));
+    const head = header.map((text) => ({ text, options: { bold: true, color: theme.onAccent, fill: { color: theme.tableHead } } }));
+    const body = data.map((row, index) =>
+      row.map((text) => ({ text, options: { color: theme.tableText ?? theme.body, fill: { color: index % 2 ? theme.tableAlt : theme.tableRow } } })),
+    );
+    area.slide.addTable([head, ...body], {
+      x: area.x,
+      y: area.y,
+      w: area.w,
+      colW: header.map(() => area.w / header.length),
+      rowH,
+      fontFace: fonts.body,
+      fontSize: data.length <= 3 ? 20 : 16,
+      valign: 'middle',
+      border: { type: 'solid', color: theme.cardLine ?? theme.tableHead, pt: 0.75 },
+    });
+    return 'table';
+  };
+
+  const checkTable = ({ header, rows: data }, width) => {
+    requireItems(where('table header'), header, 2, 5);
+    requireItems(where('table rows'), data, 1, 5);
+    const cellChars = Math.floor(((width * 1.6) / header.length) * (data.length <= 3 ? 8 : 10));
+    data.forEach((row) => {
+      requireItems(where('table row'), row, header.length, header.length);
+      row.forEach((cell) => requireFit(where('table cell'), cell, 8, cellChars));
+    });
+  };
+
+  const picture = (area, { path, alt, caption }) => {
+    placeCover(area.slide, path, alt, area.x, area.y, area.w, caption ? area.h - 0.9 : area.h);
+    if (caption) label(area.slide, caption, { x: area.x, y: area.y + area.h - 0.75, w: area.w, h: 0.75, fontSize: 22, align: 'center', valign: 'middle' });
+    return 'picture';
+  };
+
+  const checkPicture = ({ alt, caption }) => {
+    if (!alt) throw new Error(`${where('picture')}: alt text is required`);
+    if (caption) requireFit(where('picture caption'), caption, 18, 110);
+  };
+
+  const closing = (area, { items, contact, image, alt, layout }) => {
+    const imageW = image ? area.w * 0.4 : 0;
+    if (image) placeCover(area.slide, image, alt, area.x + area.w - imageW, area.y, imageW, area.h);
+    const textW = image ? area.w - imageW - 0.4 : area.w;
+    const body = { ...area, w: textW, h: contact ? area.h - 1.1 : area.h };
+    const variant = image ? VARIANTS.closing[0] : choose('closing', items.length, layout, body.w);
+    ({ cards, strip, rows })[variant.key](body, items, 'LuCircleCheck');
+    if (contact) {
+      area.slide.addText(contact, {
+        shape: pres.shapes.ROUNDED_RECTANGLE,
+        rectRadius: 0.08,
+        x: area.x,
+        y: area.y + area.h - 0.8,
+        w: Math.min(textW, 5.4),
+        h: 0.8,
+        margin: 0,
+        fill: { color: theme.accent },
+        fontFace: fonts.head,
+        fontSize: 20,
+        bold: true,
+        color: theme.onAccent,
+        align: 'center',
+        valign: 'middle',
+      });
+    }
+    return image ? 'split' : variant.shape;
+  };
+
+  const checkClosing = ({ items, contact, image, alt }) => {
+    requireItems(where('closing items'), items, 2, 4);
+    items.forEach((item) => requireFit(where('closing item'), normalize(item).text, 10, 60));
+    if (contact) requireChars(where('closing contact'), contact, 34);
+    requireImage('closing', image, alt);
+  };
+
+  const content = {
+    points: [checkPoints, points],
+    definition: [checkDefinition, definition],
+    compare: [checkCompare, compare],
+    steps: [checkSteps, steps],
+    stats: [checkStats, stats],
+    chart: [checkChart, chart],
+    table: [checkTable, table],
+    picture: [checkPicture, picture],
+    closing: [checkClosing, closing],
+  };
+
+  const layoutCount = (name, options) =>
+    name === 'compare' ? 2 : name === 'closing' && options.image ? 0 : options.items?.length ?? 0;
+
+  const checkLayout = (name, options, width) => {
+    if (!options.layout || !VARIANTS[name] || !layoutCount(name, options)) return;
+    choose(name, layoutCount(name, options), options.layout, width);
+  };
+
+  const bind = (frame, width, consumed = []) =>
+    Object.fromEntries(
+      Object.entries(content).map(([name, [check, draw]]) => [
+        name,
+        (options) => {
+          const available = typeof width === 'function' ? width(name, options) : width;
+          check(options, available);
+          checkLayout(name, options, available);
+          const area = frame(name, options);
+          const rest = Object.fromEntries(Object.entries(options).filter(([key]) => !consumed.includes(key)));
+          lastShape = draw(area, rest);
+          shapeUses[lastShape] = (shapeUses[lastShape] ?? 0) + 1;
+        },
+      ]),
+    );
+
+  const checkCover = ({ heading, subtitle, presenter, role, image, alt }) => {
+    requireChars(where('cover heading'), heading, 60);
+    if (subtitle) requireFit(where('cover subtitle'), subtitle, 16, 90);
+    if (presenter) requireChars(where('cover presenter'), presenter, 32);
+    if (role) requireChars(where('cover role'), role, 60);
+    requireImage('cover', image, alt);
+  };
+
+  const checkFrame = (name, { heading, kicker }) => {
+    requireChars(where(`${name} heading`), heading, 56);
+    if (kicker) requireChars(where(`${name} kicker`), kicker, 30);
+  };
+
+  const presenterRuns = (presenter, role, colors) => [
+    { text: presenter, options: { bold: true, fontSize: 20, color: colors[0], breakLine: !!role } },
+    ...(role ? [{ text: role, options: { fontSize: 16, color: colors[1] } }] : []),
+  ];
+
+  const flush = () => Promise.all(pending.map((place) => place()));
+
+  return { label, placeIcon, placeCover, box, badge, bind, flush, checkCover, checkFrame, presenterRuns };
+};
+
+module.exports = { kit };

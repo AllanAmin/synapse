@@ -1,0 +1,226 @@
+const { W, H, MARGIN, master, newDeck, polygon, titleSize, pickPalette, requireChars } = require('./base.js.txt');
+const { kit } = require('./kit.js.txt');
+
+const PALETTES = {
+  lagoon: { main: '0F6E78', accent: 'F2A541', tint: 'E6F2F3', pale: 'BFE3E7' },
+  indigo: { main: '2B3A8C', accent: '19B5A5', tint: 'ECEEF8', pale: 'C9D0F0' },
+  forest: { main: '256B4A', accent: 'E3B23C', tint: 'E9F3EE', pale: 'C4E2D3' },
+  maroon: { main: '7A1F3D', accent: 'E8A87C', tint: 'F7ECEF', pale: 'EBC9D3' },
+  plum: { main: '5B2A86', accent: 'F5B841', tint: 'F2ECF8', pale: 'DAC8EC' },
+  ocean: { main: '0B4F8A', accent: 'FF8A5B', tint: 'E7F0F8', pale: 'BCD6EC' },
+  charcoal: { main: '2F3A45', accent: '3DDC97', tint: 'EDF0F2', pale: 'CBD3DA' },
+  crimson: { main: 'A32638', accent: 'F6C453', tint: 'FAECEE', pale: 'F0C7CD' },
+};
+
+const INK = '1F2A30';
+const MUTED = '5B6770';
+const WHITE = 'FFFFFF';
+
+const PANEL = 3.9;
+const LEAN = 0.6;
+const SLIVER = 0.16;
+const GAP = 0.14;
+const TITLE_WIDTH = 3.0;
+const CONTENT_X = PANEL + LEAN + GAP + SLIVER + 0.4;
+const CONTENT_W = W - CONTENT_X - MARGIN;
+const CONTENT_Y = 1.1;
+const CONTENT_H = 5.6;
+const FOOTER_Y = H - 0.42;
+const ORNAMENTS = ['bars', 'squares', 'trend', 'dots'];
+const BAR_HEIGHTS = [0.35, 0.6, 0.45, 0.8, 1];
+const TREND_POINTS = [0.2, 0.55, 0.4, 0.9];
+const TITLE_SIZES = [
+  [18, 38],
+  [30, 34],
+  [42, 28],
+];
+
+const mirrorCorners = (corners, mirror) => (mirror ? corners.map(([x, y]) => [W - x, y]) : corners);
+
+const leaning = (width, lean, mirror) => {
+  const top = lean ? width : width - LEAN;
+  const bottom = lean ? width - LEAN : width;
+  return mirrorCorners([[0, 0], [top, 0], [bottom, H], [0, H]], mirror);
+};
+
+const parallelogram = (lean, mirror) => {
+  const top = lean ? PANEL + LEAN : PANEL;
+  const bottom = lean ? PANEL : PANEL + LEAN;
+  return mirrorCorners(
+    [
+      [top + GAP, 0],
+      [top + GAP + SLIVER, 0],
+      [bottom + GAP + SLIVER, H],
+      [bottom + GAP, H],
+    ],
+    mirror,
+  );
+};
+
+const create = ({ title, palette: paletteName = 'lagoon', fonts: fontOverride = {}, design, random }) => {
+  requireChars('sidepanel.create title', title, 90);
+  const palette = pickPalette(PALETTES, paletteName);
+  const fonts = { head: 'Cambria', body: 'Calibri', ...fontOverride };
+  const pres = newDeck(title, fonts, design);
+  const theme = {
+    title: palette.main,
+    body: INK,
+    muted: MUTED,
+    accent: palette.main,
+    onAccent: WHITE,
+    card: palette.tint,
+    cardLine: palette.pale,
+    tableHead: palette.main,
+    tableRow: WHITE,
+    tableAlt: palette.tint,
+    chart: [palette.main, palette.accent, MUTED],
+    chartFill: WHITE,
+  };
+  const tools = kit({ pres, family: 'sidepanel', theme, fonts, random });
+
+  const panelMaster = (name, mirror) =>
+    master({
+      name,
+      background: WHITE,
+      fonts,
+      box: { x: mirror ? W - MARGIN - TITLE_WIDTH : MARGIN, y: 2.05, w: TITLE_WIDTH, h: 3.5 },
+      size: 30,
+      color: WHITE,
+      number: { x: mirror ? MARGIN : W - MARGIN - 0.6, y: FOOTER_Y, w: 0.6, h: 0.3, color: MUTED, align: mirror ? 'left' : 'right' },
+    });
+  pres.defineSlideMaster(panelMaster('PANEL_LEFT', false));
+  pres.defineSlideMaster(panelMaster('PANEL_RIGHT', true));
+  pres.defineSlideMaster(master({ name: 'COVER', background: palette.main, fonts, box: { x: 0.7, y: 1.1, w: 6.2, h: 3.5 }, size: 54, color: WHITE, valign: 'bottom' }));
+  pres.defineSlideMaster(master({ name: 'SECTION', background: palette.main, fonts, box: { x: 3.6, y: 2.55, w: 7.2, h: 2.4 }, size: 54, color: WHITE, valign: 'middle' }));
+
+  const shape = (slide, kind, x, y, w, h, color, transparency = 0, extra = {}) =>
+    slide.addShape(pres.shapes[kind], {
+      x,
+      y,
+      w,
+      h,
+      fill: { color, transparency },
+      line: { color, width: 0, transparency },
+      ...extra,
+    });
+
+  const dotGrid = (slide, x, y, columns, rows, color, gap = 0.17) =>
+    Array.from({ length: columns * rows }).forEach((_, index) =>
+      shape(slide, 'OVAL', x + (index % columns) * gap, y + Math.floor(index / columns) * gap, 0.07, 0.07, color),
+    );
+
+  const miniBars = (slide, x, y, w, h, colors) =>
+    BAR_HEIGHTS.forEach((ratio, index) => {
+      const barW = w / (BAR_HEIGHTS.length * 1.4);
+      shape(slide, 'RECTANGLE', x + index * barW * 1.4, y + h - h * ratio, barW, h * ratio, colors[index % colors.length]);
+    });
+
+  const miniSquares = (slide, x, y, size, colors) => {
+    shape(slide, 'ROUNDED_RECTANGLE', x, y + size * 0.35, size, size * 0.65, colors[0], 0, { rectRadius: 0.1 });
+    shape(slide, 'ROUNDED_RECTANGLE', x + size * 0.5, y, size * 0.65, size * 0.65, colors[1], 0, { rectRadius: 0.1 });
+    shape(slide, 'ROUNDED_RECTANGLE', x + size * 1.25, y + size * 0.45, size * 0.45, size * 0.45, colors[2], 0, { rectRadius: 0.1 });
+  };
+
+  const miniTrend = (slide, x, y, w, h, line, dot) => {
+    const points = TREND_POINTS.map((ratio, index) => ({ x: x + (index * w) / (TREND_POINTS.length - 1), y: y + h - ratio * h }));
+    points.slice(1).forEach((point, index) => {
+      const previous = points[index];
+      slide.addShape(pres.shapes.LINE, {
+        x: previous.x,
+        y: Math.min(previous.y, point.y),
+        w: point.x - previous.x,
+        h: Math.abs(point.y - previous.y),
+        flipV: point.y < previous.y,
+        line: { color: line, width: 2 },
+      });
+    });
+    points.forEach((point) => shape(slide, 'OVAL', point.x - 0.06, point.y - 0.06, 0.12, 0.12, dot));
+  };
+
+  const ornament = (slide, right, kind) => {
+    const colors = [palette.pale, palette.main, palette.accent];
+    const drawings = {
+      bars: () => miniBars(slide, right - 1.1, 0.3, 1.1, 0.6, colors),
+      squares: () => miniSquares(slide, right - 1.02, 0.3, 0.6, colors),
+      trend: () => miniTrend(slide, right - 1.2, 0.35, 1.14, 0.5, palette.main, palette.accent),
+      dots: () => {
+        dotGrid(slide, right - 1.05, 0.32, 6, 3, palette.pale, 0.2);
+        shape(slide, 'OVAL', right - 0.42, 0.48, 0.38, 0.38, palette.accent);
+      },
+    };
+    drawings[kind]();
+  };
+
+  let turn = 0;
+  const frame = (name, { heading, kicker, icon, notes }) => {
+    requireChars(`sidepanel.${name} heading`, heading, 42);
+    if (kicker) requireChars(`sidepanel.${name} kicker`, kicker, 22);
+    const mirror = Math.floor(turn / 2) % 2 === 1;
+    const lean = turn % 2 === 0;
+    const decoration = ORNAMENTS[turn % ORNAMENTS.length];
+    turn += 1;
+    const slide = pres.addSlide({ masterName: mirror ? 'PANEL_RIGHT' : 'PANEL_LEFT' });
+    const titleX = mirror ? W - MARGIN - TITLE_WIDTH : MARGIN;
+    const x = mirror ? MARGIN : CONTENT_X;
+    polygon(pres, slide, leaning(PANEL + LEAN, lean, mirror), palette.main);
+    polygon(pres, slide, parallelogram(lean, mirror), palette.accent);
+    shape(slide, 'ROUNDED_RECTANGLE', titleX, 0.55, 0.85, 0.85, WHITE, 82, { rectRadius: 0.1 });
+    tools.placeIcon(slide, icon, WHITE, titleX + 0.18, 0.73, 0.49);
+    dotGrid(slide, titleX, 6.35, 6, 3, palette.pale);
+    if (kicker) {
+      tools.label(slide, kicker.toUpperCase(), { x: titleX, y: 1.6, w: TITLE_WIDTH, h: 0.35, fontSize: 13, bold: true, charSpacing: 2, color: palette.pale });
+    }
+    slide.addText(heading, { placeholder: 'title', fontSize: titleSize(heading, TITLE_WIDTH, TITLE_SIZES) });
+    tools.label(slide, title, { x: mirror ? MARGIN + 0.7 : CONTENT_X, y: FOOTER_Y, w: CONTENT_W - 0.7, h: 0.3, fontSize: 10, color: MUTED, align: mirror ? 'right' : 'left' });
+    ornament(slide, x + CONTENT_W, decoration);
+    if (notes) slide.addNotes(notes);
+    return { slide, x, y: CONTENT_Y, w: CONTENT_W, h: CONTENT_H };
+  };
+
+  const cover = (options) => {
+    tools.checkCover(options);
+    const { heading, subtitle, presenter, role, icon, image, alt, notes } = options;
+    const slide = pres.addSlide({ masterName: 'COVER' });
+    polygon(pres, slide, [[8.1, 0], [W, 0], [W, H], [7.3, H]], palette.tint);
+    polygon(pres, slide, [[7.82, 0], [8.1, 0], [7.3, H], [7.02, H]], palette.accent);
+    dotGrid(slide, 0.7, 0.6, 8, 3, palette.pale);
+    if (image) {
+      tools.placeCover(slide, image, alt, 9.4, 0.6, 2.7, 2.7, true);
+    } else {
+      shape(slide, 'OVAL', 9.75, 0.75, 2.0, 2.0, palette.main);
+      tools.placeIcon(slide, icon, WHITE, 10.25, 1.25, 1.0);
+    }
+    miniSquares(slide, 11.75, 0.55, 0.55, [palette.pale, palette.accent, palette.main]);
+    slide.addText(heading, { placeholder: 'title', fontSize: titleSize(heading, 6.2, [[30, 54], [45, 44], [60, 36]]) });
+    if (subtitle) tools.label(slide, subtitle, { x: 0.7, y: 4.8, w: 5.9, h: 1.2, fontSize: 24, color: palette.pale, valign: 'top' });
+    if (presenter) {
+      shape(slide, 'ROUNDED_RECTANGLE', 8.6, 3.55, 4.2, 1.75, WHITE, 0, { rectRadius: 0.1 });
+      slide.addText(tools.presenterRuns(presenter, role, [palette.main, INK]), { x: 8.85, y: 3.7, w: 3.7, h: 1.45, margin: 0, fontFace: fonts.body, valign: 'middle' });
+    }
+    miniBars(slide, 8.8, 5.85, 1.6, 0.9, [palette.pale, palette.main, palette.accent]);
+    miniTrend(slide, 10.9, 5.95, 1.8, 0.75, palette.main, palette.accent);
+    if (notes) slide.addNotes(notes);
+  };
+
+  const section = ({ heading, number, icon, notes }) => {
+    requireChars('sidepanel.section heading', heading, 44);
+    const slide = pres.addSlide({ masterName: 'SECTION' });
+    polygon(pres, slide, [[0, 0], [3.1, 0], [2.4, H], [0, H]], palette.accent);
+    tools.label(slide, String(number).padStart(2, '0'), { x: 0.45, y: 2.55, w: 1.9, h: 2.4, fontFace: fonts.head, fontSize: 72, bold: true, color: INK, valign: 'middle' });
+    slide.addText(heading, { placeholder: 'title' });
+    shape(slide, 'ROUNDED_RECTANGLE', 11.1, 0.6, 1.7, 1.7, WHITE, 85, { rectRadius: 0.1 });
+    tools.placeIcon(slide, icon, WHITE, 11.5, 1.0, 0.9);
+    dotGrid(slide, 3.6, 6.3, 10, 3, palette.pale);
+    miniBars(slide, 11.1, 5.9, 1.7, 1.0, [palette.pale, palette.accent, WHITE]);
+    if (notes) slide.addNotes(notes);
+  };
+
+  const save = async (fileName) => {
+    await tools.flush();
+    return pres.writeFile({ fileName });
+  };
+
+  return { cover, section, ...tools.bind(frame, CONTENT_W), save };
+};
+
+module.exports = { create, PALETTES: Object.keys(PALETTES) };

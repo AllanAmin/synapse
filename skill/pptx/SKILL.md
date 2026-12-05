@@ -11,7 +11,7 @@ A `.pptx` is a ZIP archive of XML files. Choose your approach by task:
 
 | Task | Approach |
 |---|---|
-| **Create** a new deck | Write a `pptxgenjs` script — see gotchas below |
+| **Create** a new deck | Build it from a design template — see [Design templates](#design-templates). Write raw `pptxgenjs` only when no template fits or a template fails to run |
 | **Edit** an existing deck, or build from a template | unzip → edit `ppt/slides/slideN.xml` → zip |
 | **Read** content | `markitdown deck.pptx` (one block per slide under `<!-- Slide number: N -->` markers); visual grid: `python scripts/thumbnail.py deck.pptx` |
 
@@ -35,8 +35,16 @@ Zip from inside the directory with no exclusions. A package is mostly dot-files 
 raises `no relationship of type '...officeDocument'`, LibreOffice says "source file could not
 be loaded", and the deck is unopenable.
 
-Never `deck_fixed.pptx`, `deck_v2.pptx`, `deck_final.pptx`. Each one is delivered, so a deck
-corrected three times arrives as four decks and the user has to guess which is current.
+Never `deck_fixed.pptx` or `deck_final.pptx`. Each one is delivered, so a deck corrected three
+times arrives as four decks and the user has to guess which is current.
+
+**A new request gets a new version, never an overwrite.** When a later message asks for a
+redesign, another template or a different version, write it to the next free version name —
+`deck.pptx`, then `deck_v2.pptx`, `deck_v3.pptx` (`ls /mnt/data/*.pptx` shows what exists) — and
+leave the earlier files alone so the user can compare them. Synapse stores one copy per file name
+in a conversation, so reusing the name deletes the version the user already downloaded. Replace
+an earlier deck only when the user explicitly asks you to update or replace that file. The
+replace-in-place rule above is for fixing defects within the same request.
 
 Renders, intermediate PDFs, thumbnail grids, montages and cropped images go in a
 subdirectory — use **`/mnt/data/qa/`** so there is one place to find and clear them. Those
@@ -69,6 +77,89 @@ costs a round trip per script. Everything else is plain Python, `node`, or shell
 | `scripts/office/validate.py deck.pptx [--original src.pptx]` | Schema, relationship, content-type, chart and slide checks; each failure names its fix. Pass `--original` for any template-derived deck — it baselines the schema checks against the template, so the template's own XSD errors don't read as yours |
 | `scripts/office/soffice.py --headless --convert-to pdf deck.pptx` | LibreOffice wrapper — bare `soffice` hangs in this sandbox |
 | `scripts/check_layout.py deck.pptx [--original src.pptx] [--slides 2,5] [--json]` | Slide size, overflowing text, text covered by a later shape, shapes off the canvas. Measured with the deck's own fonts; exits 2 on defects |
+
+## Design templates
+
+A new deck starts from `scripts/designs/index.js.txt`. It holds six designs (`sidepanel`,
+`storybook`, `pattern`, `numbered`, `grid`, `report`), each with several colour sets, and they
+all take the same content calls. You write the content; the template places every shape, so you
+never write `x:` or `y:`.
+
+**Let the topic choose the design.** Pass `topic` (one line saying what the deck is about, in the
+user's language) and, if the user asked for a look, `mood` in their words ("bold colourful",
+"minimal", "professional", "playful"). Leave `family` and `palette` out: the template picks at
+random among the designs that suit the topic, so a deck on AI gets a tech look and a food
+festival gets a warm, colourful one. A requested mood is applied only among designs that suit
+the topic; it never pulls in one that clashes with the subject. Pass `family`/`palette`
+yourself only when the user names a specific design. After saving, `d.family`, `d.palette` and
+`d.reason.topics` say what was picked and why; mention the design in one line of the final
+response.
+
+Write the script to `/mnt/data/qa/build.js.txt` and run it with `node` in the same call:
+
+```javascript
+const { create } = require('/mnt/data/skills/pptx/scripts/designs/index.js.txt');
+const d = create({ title: 'Deck title for the footer', topic: 'What the deck is about', mood: 'only if the user asked' });
+d.cover({ heading, subtitle, presenter, role, icon, image, alt });
+d.points({ heading, kicker, lead, items: [{ title, text, icon }], image, alt });
+d.section({ heading, number, icon });
+d.steps({ heading, kicker, items: [{ title, detail, icon }] });
+d.compare({ heading, kicker, left: { label, items, icon }, right: { label, items, icon } });
+d.definition({ heading, kicker, statement, example, exampleLabel, exampleIcon });
+d.stats({ heading, kicker, items: [{ value, label, icon }], takeaway });
+d.chart({ heading, kicker, type: 'bar', labels, series: [{ name, values }], takeaway, source });
+d.table({ heading, kicker, header, rows });
+d.picture({ heading, kicker, path, alt, caption });
+d.closing({ heading, kicker, items, contact, image, alt });
+d.save('/mnt/data/deck.pptx').then(() => console.log(d.family, d.palette));
+```
+
+- **Layouts vary by themselves.** In every design, each content call picks the arrangement this
+  deck has used least and never repeats the previous slide's. Arrangements that need more room
+  than the slide has (the hub in `sidepanel`, for example) are skipped. Points
+  become cards, a 2×2 grid (4 items), one large plus two small cards (3 items), a hub with four
+  cards, a strip of large round icons, or rows; steps become columns, a timeline or a ladder; stats become tiles or open
+  numbers; compare becomes two cards or a "VS" pair. Pass `layout` (for example
+  `layout: 'timeline'`) only when the user asks for a specific arrangement. When the user says
+  the slides look alike, rebuild with these defaults rather than forcing one layout.
+- **A redesign must look different from every earlier version.** Each deck records its design
+  in its subject (`synapse-design:grid/olive`). Before building a new version, read the subject
+  of each earlier deck and pass them all to `avoid`, so a different design is picked:
+
+  ```bash
+  python3 -c "import glob; from pptx import Presentation; print([Presentation(p).core_properties.subject for p in sorted(glob.glob('/mnt/data/*.pptx'))])"
+  ```
+
+  ```javascript
+  const d = create({ title, topic, avoid: ['synapse-design:sidepanel/ocean', 'synapse-design:grid/olive'] });
+  ```
+
+  Rebuild the content with the same calls; the new design and fresh layout order do the rest.
+  The new design still has to suit the topic, so keep passing the same `topic`. Do not ask the
+  user which style they want for a redesign; pick a fitting one and say which.
+  Never write to an earlier version's file while doing this.
+- **Every slide gets a heading.** `kicker` is an optional short label above it. Plain strings are
+  fine wherever `items` takes objects.
+- **Text limits are enforced.** A call over its limit throws an error that names the field and
+  the limit, for example `"..." has 84 characters, the limit is 70`. Shorten the text or split
+  the content across two slides; never cut a sentence into a fragment to make it fit. Main
+  limits: heading 42–56 characters, 2–4 items per slide, about 12 words (70 characters) per
+  point, 6 characters for a stat value, 5 table rows.
+- **Icons** are Lucide names with the `Lu` prefix (`LuShield`, `LuBrain`, `LuUsers`,
+  `LuChartColumn`). Pick ones that match each point. An unknown name prints a warning and falls
+  back to a generic icon, so read the build output and fix the names it lists.
+- **Images:** pass `image`/`path` only for a PNG, JPEG or GIF file that exists in the sandbox,
+  always with `alt` text. Without one, leave the field out; the template still looks complete.
+  Pass `family: 'storybook'` when most slides should carry a large picture.
+- **Charts** stay native and editable. Use `chart` whenever the content has numbers to compare.
+- **Bangla text:** pass `fonts: { head, body }` to `create` with a font that covers Bangla
+  (`fc-list :lang=bn` lists them).
+- **Fall back** to a hand-written pptxgenjs script, following the gotchas below, if `require`
+  fails because a package is missing, or if a slide the user asked for fits none of the calls.
+  Say so in the final response.
+- After `save`, run the normal QA: `fix_content_types.py`, `validate.py`, `check_layout.py`, then
+  the slide renders. The design rules under [Design Ideas](#design-ideas) are for hand-written
+  decks; do not restyle a template's panels, bands or corner shapes.
 
 ## Creating with pptxgenjs — gotchas
 

@@ -1,0 +1,55 @@
+const sidepanel = require('./sidepanel.js.txt');
+const storybook = require('./storybook.js.txt');
+const pattern = require('./pattern.js.txt');
+const numbered = require('./numbered.js.txt');
+const grid = require('./grid.js.txt');
+const report = require('./report.js.txt');
+const { candidates } = require('./fit.js.txt');
+
+const FAMILIES = { sidepanel, storybook, pattern, numbered, grid, report };
+const NAMES = Object.keys(FAMILIES);
+
+const pickOne = (items, random) => items[Math.floor(random() * items.length)];
+
+const designOf = (value) => String(value).replace(/^synapse-design:/, '').trim();
+
+const ownerOf = (palette) => NAMES.find((name) => FAMILIES[name].PALETTES.includes(palette));
+
+const choose = ({ family, palette, topic, mood, avoid, random }) => {
+  const named = family || (palette ? ownerOf(palette) : undefined);
+  if (named && !FAMILIES[named]) {
+    throw new Error(`Unknown family "${named}". Use one of: ${NAMES.join(', ')}`);
+  }
+  if (named && palette) return { family: named, palette, topics: [], moods: [] };
+  const designs = new Set(avoid.map(designOf));
+  const avoidedFamilies = new Set([...designs].map((design) => design.split('/')[0]));
+  const open = NAMES.filter((name) => !avoidedFamilies.has(name));
+  const first = candidates({ topic, mood, families: named ? [named] : open.length ? open : NAMES });
+  const needsFallback = !named && first.topics.length > 0 && !first.onTopic;
+  const result = needsFallback ? candidates({ topic, mood, families: NAMES }) : first;
+  const fresh = result.pairs.filter(({ family: name, palette: colour }) => !designs.has(`${name}/${colour}`));
+  const pick = pickOne(fresh.length ? fresh : result.pairs, random);
+  return { family: pick.family, palette: pick.palette, topics: result.topics, moods: result.moods };
+};
+
+const create = ({ family, palette, topic, mood, avoid = [], random = Math.random, ...options }) => {
+  const chosen = choose({
+    family: family || undefined,
+    palette: palette || undefined,
+    topic: topic || options.title || '',
+    mood,
+    avoid,
+    random,
+  });
+  return {
+    family: chosen.family,
+    palette: chosen.palette,
+    reason: { topics: chosen.topics, moods: chosen.moods },
+    ...FAMILIES[chosen.family].create({ ...options, palette: chosen.palette, design: `${chosen.family}/${chosen.palette}`, random }),
+  };
+};
+
+module.exports = {
+  create,
+  FAMILIES: Object.fromEntries(Object.entries(FAMILIES).map(([name, { PALETTES }]) => [name, PALETTES])),
+};

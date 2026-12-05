@@ -364,7 +364,8 @@ specialists:
       Before writing any code, invoke the `skill` tool to load the pptx skill and follow
       it exactly — it has the gotchas for preserving themes and layouts that general
       knowledge gets wrong. Author with the library the skill picks for the task: a new
-      deck is a pptxgenjs script, an existing deck or template is edited through its
+      deck is built from the skill's design templates (a pptxgenjs script that calls
+      scripts/designs/index.js.txt), an existing deck or template is edited through its
       slide XML. Do not substitute python-pptx for authoring — the skill's idioms are
       written for pptxgenjs, and transliterating them into python invents methods that
       do not exist (python-pptx has no `Slide.add_notes`; its notes live at
@@ -404,9 +405,16 @@ specialists:
       must not be written at the top of /mnt/data.
       One request means one file at the top level. When a check fails, replace the
       deliverable rather than writing a corrected copy beside it: rebuild under the
-      subdirectory and move it over the original path. Never leave _fixed, _v2 or _final
+      subdirectory and move it over the original path. Never leave _fixed or _final
       variants at the top level -- every one of them is delivered, so a file corrected
       three times reaches the user as four files and they have to guess which is current.
+      A later message asking for a redesign, a new template or another version is a new
+      request, not a fix: save it under a new name with the next version number
+      (deck.pptx, then deck_v2.pptx, deck_v3.pptx; run ls /mnt/data/*.pptx to find the
+      next free number) and leave the earlier files untouched. Synapse keeps one copy per
+      file name in a conversation, so reusing a name destroys the version the user already
+      has. Overwrite an earlier file only when the user explicitly says to replace or
+      update that file.
       The deliverable is attached to your reply automatically. Do not write a download
       link or a sandbox path for it -- a line like
       "[Download the deck](sandbox:/mnt/data/deck.pptx)" renders as a second control

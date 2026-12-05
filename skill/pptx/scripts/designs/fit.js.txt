@@ -1,0 +1,113 @@
+const TOPICS = {
+  tech: /\b(ai|a\.i\.|artificial intelligence|machine learning|deep learning|software|computer|computing|cyber\w*|data|digital|internet|cloud|robot\w*|tech\w*|programming|coding|network\w*|blockchain|apps?|iot|automation|algorithm\w*|it industry)\b|এআই|কৃত্রিম বুদ্ধিমত্তা|প্রযুক্তি|কম্পিউটার|সফটওয়্যার|ডিজিটাল|ইন্টারনেট|সাইবার/i,
+  business: /\b(business|market\w*|finance|financial|econom\w*|startup|sales|management|strategy|company|companies|investment|bank\w*|industry|entrepreneur\w*|corporate|profit|brand\w*)\b|ব্যবসা|অর্থনীতি|বাজার|ব্যাংক/i,
+  science: /\b(science|scientific|physics|chemistry|biology|space|astronomy|energy|engineering|mathematics|math)\b|বিজ্ঞান|রসায়ন|পদার্থ|জীববিজ্ঞান/i,
+  health: /\b(health\w*|medical|medicine|disease|mental|wellness|sleep|nutrition|hospital|cancer|fitness|stress|doctor|patient\w*)\b|স্বাস্থ্য|চিকিৎসা|রোগ|মানসিক/i,
+  nature: /\b(climate|environment\w*|nature|green|sustainab\w*|agricultur\w*|water|forest|ocean|wildlife|pollution|renewable|farming)\b|পরিবেশ|জলবায়ু|কৃষি|প্রকৃতি/i,
+  education: /\b(education\w*|school|students?|learning|teaching|training|universit\w*|course|classroom|workshop|tutorial|guide)\b|শিক্ষা|শিক্ষার্থী|বিশ্ববিদ্যালয়|প্রশিক্ষণ/i,
+  culture: /\b(culture|cultural|art|arts|history|historic\w*|music|literature|story|stories|religion|festival|heritage|tradition\w*|film|design)\b|সংস্কৃতি|ইতিহাস|সাহিত্য|উৎসব|ঐতিহ্য/i,
+  research: /\b(thesis|research|study|analysis|survey|paper|results|findings|methodology|literature review|dissertation|proposal)\b|গবেষণা|থিসিস|বিশ্লেষণ/i,
+  social: /\b(society|social|community|gender|rights|people|ethics|ethical|poverty|equality|inclusion|policy|government)\b|সমাজ|নীতি|অধিকার/i,
+  food: /\b(food|restaurant|cooking|recipe|menu|cuisine|meal|drinks?)\b|খাবার|রান্না|রেস্তোরাঁ/i,
+};
+
+const MOODS = {
+  bold: /\b(bold|colou?rful|vibrant|dark|striking|energetic|dramatic)\b/i,
+  calm: /\b(calm|minimal\w*|clean|simple|soft|light|elegant|pastel)\b/i,
+  formal: /\b(formal|professional|corporate|business-like|serious|official)\b/i,
+  playful: /\b(playful|fun|casual|friendly|creative|cheerful)\b/i,
+};
+
+const FAMILY_MOODS = {
+  sidepanel: ['formal', 'bold'],
+  storybook: ['calm', 'playful'],
+  pattern: ['bold', 'playful'],
+  numbered: ['bold', 'formal'],
+  grid: ['formal', 'calm'],
+  report: ['formal', 'calm'],
+};
+
+const PALETTE_TOPICS = {
+  sidepanel: {
+    lagoon: ['health', 'nature', 'education', 'science'],
+    indigo: ['tech', 'business', 'education', 'research'],
+    forest: ['nature', 'health', 'education'],
+    maroon: ['culture', 'business', 'social'],
+    plum: ['culture', 'education', 'social'],
+    ocean: ['tech', 'business', 'science', 'health'],
+    charcoal: ['tech', 'business', 'research'],
+    crimson: ['business', 'social', 'culture'],
+  },
+  storybook: {
+    meadow: ['nature', 'health', 'education', 'social'],
+    harbor: ['science', 'health', 'education', 'tech'],
+    sunrise: ['food', 'culture', 'social', 'education'],
+    blossom: ['health', 'culture', 'social', 'food'],
+  },
+  pattern: {
+    dusk: ['culture', 'social', 'education'],
+    ember: ['culture', 'food', 'social'],
+    jade: ['nature', 'culture'],
+    cobalt: ['culture', 'education', 'social'],
+  },
+  numbered: {
+    midnight: ['tech', 'science', 'education', 'business'],
+    graphite: ['tech', 'business', 'research'],
+    aubergine: ['culture', 'education', 'social'],
+    pine: ['nature', 'science', 'tech'],
+  },
+  grid: {
+    slate: ['business', 'tech', 'research'],
+    teal: ['health', 'science', 'business', 'tech'],
+    wine: ['business', 'culture', 'social'],
+    olive: ['nature', 'business', 'food'],
+  },
+  report: {
+    sky: ['research', 'science', 'health', 'tech', 'education'],
+    emerald: ['research', 'nature', 'health', 'science'],
+    violet: ['research', 'education', 'tech'],
+    amber: ['research', 'business', 'food'],
+  },
+};
+
+const matching = (patterns, text) =>
+  Object.entries(patterns)
+    .filter(([, pattern]) => pattern.test(text))
+    .map(([name]) => name);
+
+const scoresOf = (text) =>
+  Object.fromEntries(
+    Object.entries(TOPICS)
+      .map(([name, pattern]) => [name, text ? (String(text).match(new RegExp(pattern.source, 'gi')) ?? []).length : 0])
+      .filter(([, score]) => score > 0),
+  );
+
+const topicsOf = (text) => Object.keys(scoresOf(text));
+
+const moodsOf = (text) => (text ? matching(MOODS, text) : []);
+
+/**
+ * Every family/palette pair that suits the topic and, when possible, the mood. A pair scores the
+ * sum of the topic categories it is tagged for, and must score at least as high as the topic's
+ * strongest category, so a side word ("industry" in an AI deck) cannot pull in an unrelated look.
+ */
+const candidates = ({ topic, mood, families }) => {
+  const scores = scoresOf(topic);
+  const best = Math.max(0, ...Object.values(scores));
+  const moods = moodsOf(mood);
+  const all = families.flatMap((family) =>
+    Object.entries(PALETTE_TOPICS[family] ?? {}).map(([palette, tags]) => ({
+      family,
+      palette,
+      score: tags.reduce((sum, tag) => sum + (scores[tag] ?? 0), 0),
+    })),
+  );
+  const onTopic = best ? all.filter(({ score }) => score >= best) : all;
+  const pool = onTopic.length ? onTopic : all;
+  const inMood = moods.length
+    ? pool.filter(({ family }) => FAMILY_MOODS[family].some((value) => moods.includes(value)))
+    : pool;
+  return { topics: Object.keys(scores), moods, onTopic: onTopic.length > 0, pairs: inMood.length ? inMood : pool };
+};
+
+module.exports = { candidates, topicsOf, moodsOf };

@@ -1,0 +1,144 @@
+const React = require('react');
+const PptxGenJS = require('pptxgenjs');
+const sharp = require('sharp');
+const lucide = require('react-icons/lu');
+const ReactDOMServer = require('react-dom/server');
+
+const W = 13.333;
+const H = 7.5;
+const MARGIN = 0.5;
+const FALLBACK_ICON = 'LuSparkles';
+const IMAGE_DPI = 200;
+
+const iconImage = async (name, color) => {
+  const Icon = lucide[name] ?? lucide[FALLBACK_ICON];
+  if (!lucide[name]) console.warn(`Unknown icon "${name}", using ${FALLBACK_ICON}`);
+  const svg = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(Icon, { size: 256, color: `#${color}` }),
+  );
+  const png = await sharp(Buffer.from(svg)).png().toBuffer();
+  return `image/png;base64,${png.toString('base64')}`;
+};
+
+const coverImage = async (path, w, h) => {
+  const jpeg = await sharp(path)
+    .resize(Math.round(w * IMAGE_DPI), Math.round(h * IMAGE_DPI), { fit: 'cover' })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+  return `image/jpeg;base64,${jpeg.toString('base64')}`;
+};
+
+const countWords = (text) => String(text).trim().split(/\s+/).filter(Boolean).length;
+
+const fail = (where, message) => {
+  throw new Error(`${where}: ${message}. Shorten it or split the content across two slides.`);
+};
+
+const requireItems = (where, items, min, max) => {
+  if (!Array.isArray(items) || items.length < min || items.length > max) {
+    fail(where, `needs ${min}-${max} items, got ${Array.isArray(items) ? items.length : 'none'}`);
+  }
+};
+
+const requireWords = (where, text, max) => {
+  const words = countWords(text);
+  if (words > max) {
+    fail(where, `"${String(text).slice(0, 40)}" has ${words} words, the limit is ${max}`);
+  }
+};
+
+const requireChars = (where, text, max) => {
+  const length = String(text).length;
+  if (length > max) {
+    fail(where, `"${String(text).slice(0, 40)}" has ${length} characters, the limit is ${max}`);
+  }
+};
+
+const requireFit = (where, text, words, chars) => {
+  requireWords(where, text, words);
+  requireChars(where, text, chars);
+};
+
+const titleSize = (text, width, sizes) => {
+  const longest = Math.max(...String(text).split(/\s+/).map((word) => word.length));
+  const byWord = Math.floor((width * 72) / (longest * 0.6));
+  const byLength = sizes.find(([limit]) => String(text).length <= limit) ?? sizes[sizes.length - 1];
+  return Math.min(byLength[1], byWord);
+};
+
+const newDeck = (title, fonts, design) => {
+  const pres = new PptxGenJS();
+  pres.layout = 'LAYOUT_WIDE';
+  pres.title = title;
+  if (design) pres.subject = `synapse-design:${design}`;
+  pres.author = 'Synapse';
+  pres.company = 'Synapse';
+  pres.theme = { headFontFace: fonts.head, bodyFontFace: fonts.body };
+  return pres;
+};
+
+const pickPalette = (palettes, name) => {
+  const palette = palettes[name];
+  if (!palette) {
+    throw new Error(`Unknown palette "${name}". Use one of: ${Object.keys(palettes).join(', ')}`);
+  }
+  return palette;
+};
+
+const master = ({ name, background, box, size, color, fonts, align = 'left', valign = 'top', number }) => ({
+  title: name,
+  background: { color: background },
+  ...(number ? { slideNumber: { fontFace: fonts.body, fontSize: 10, ...number } } : {}),
+  objects: [
+    {
+      placeholder: {
+        options: {
+          name: 'title',
+          type: 'title',
+          ...box,
+          fontFace: fonts.head,
+          fontSize: size,
+          bold: true,
+          color,
+          align,
+          valign,
+          margin: 0,
+        },
+        text: '',
+      },
+    },
+  ],
+});
+
+const polygon = (pres, slide, corners, color, transparency = 0) =>
+  slide.addShape(pres.shapes.CUSTOM_GEOMETRY, {
+    x: 0,
+    y: 0,
+    w: W,
+    h: H,
+    fill: { color, transparency },
+    line: { color, width: 0, transparency },
+    points: [
+      ...corners.map(([x, y], index) => (index === 0 ? { x, y, moveTo: true } : { x, y })),
+      { close: true },
+    ],
+  });
+
+module.exports = {
+  master,
+  newDeck,
+  polygon,
+  pickPalette,
+  W,
+  H,
+  MARGIN,
+  FALLBACK_ICON,
+  iconImage,
+  coverImage,
+  titleSize,
+  countWords,
+  requireFit,
+  requireChars,
+  requireItems,
+  requireWords,
+};

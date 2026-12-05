@@ -1,0 +1,124 @@
+const { W, H, master, newDeck, polygon, titleSize, pickPalette, requireChars } = require('./base.js.txt');
+const { kit } = require('./kit.js.txt');
+
+const PALETTES = {
+  slate: { main: '2E4A6B', accent: '6F9BD1', light: 'EEF3F9', bg: 'F8FAFC', body: '34465A' },
+  teal: { main: '0E5E6F', accent: '3BA7B6', light: 'E7F4F6', bg: 'F8FBFB', body: '2D4A50' },
+  wine: { main: '6B2E4A', accent: 'C06C84', light: 'F7ECF0', bg: 'FCF9FA', body: '4D3440' },
+  olive: { main: '3E5A2E', accent: '8DB255', light: 'EEF4E6', bg: 'FAFBF7', body: '3B4733' },
+};
+
+const WHITE = 'FFFFFF';
+const LEFT = 0.9;
+const BODY_Y = 2.1;
+const BODY_H = 4.6;
+const BODY_W = W - LEFT * 2;
+
+const create = ({ title, palette: paletteName = 'slate', fonts: fontOverride = {}, design, random }) => {
+  requireChars('grid.create title', title, 90);
+  const p = pickPalette(PALETTES, paletteName);
+  const fonts = { head: 'Arial', body: 'Calibri', ...fontOverride };
+  const pres = newDeck(title, fonts, design);
+  const theme = {
+    title: p.main,
+    body: p.body,
+    muted: p.body,
+    accent: p.main,
+    onAccent: WHITE,
+    card: WHITE,
+    cardLine: p.accent,
+    tableHead: p.main,
+    tableRow: WHITE,
+    tableAlt: p.light,
+    chart: [p.main, p.accent, 'A0AEC0'],
+    chartFill: WHITE,
+  };
+  const tools = kit({ pres, family: 'grid', theme, fonts, random });
+
+  pres.defineSlideMaster(
+    master({
+      name: 'GRID',
+      background: p.bg,
+      fonts,
+      box: { x: 1.6, y: 0.5, w: W - 3.2, h: 1.0 },
+      size: 32,
+      color: p.main,
+      align: 'center',
+      valign: 'middle',
+      number: { x: W - 1.3, y: H - 0.45, w: 0.6, h: 0.3, color: p.body, align: 'right' },
+    }),
+  );
+  pres.defineSlideMaster(master({ name: 'COVER', background: p.bg, fonts, box: { x: 0.9, y: 1.3, w: 6.5, h: 3.0 }, size: 48, color: p.main, valign: 'bottom' }));
+  pres.defineSlideMaster(master({ name: 'SECTION', background: p.bg, fonts, box: { x: 5.7, y: 3.3, w: 6.8, h: 2.2 }, size: 44, color: p.main }));
+
+  const dots = (slide, x, y, columns, rows) =>
+    Array.from({ length: columns * rows }).forEach((_, index) =>
+      slide.addShape(pres.shapes.OVAL, {
+        x: x + (index % columns) * 0.2,
+        y: y + Math.floor(index / columns) * 0.2,
+        w: 0.07,
+        h: 0.07,
+        fill: { color: p.accent },
+        line: { color: p.accent, width: 0 },
+      }),
+    );
+
+  const corners = (slide, size = 1.9) => {
+    polygon(pres, slide, [[W - size, 0], [W, 0], [W, size]], p.main);
+    polygon(pres, slide, [[W - size * 0.55, 0], [W, 0], [W, size * 0.55]], p.accent);
+    polygon(pres, slide, [[0, H - 0.85], [0, H], [0.85, H]], p.accent);
+    dots(slide, 0.55, 0.35, 6, 3);
+  };
+
+  const frame = (name, options) => {
+    tools.checkFrame(name, options);
+    const slide = pres.addSlide({ masterName: 'GRID' });
+    corners(slide);
+    if (options.kicker) {
+      tools.label(slide, options.kicker.toUpperCase(), { x: 1.6, y: 1.55, w: W - 3.2, h: 0.32, fontSize: 13, bold: true, charSpacing: 1.5, color: p.accent, align: 'center' });
+    }
+    slide.addText(options.heading, { placeholder: 'title', fontSize: titleSize(options.heading, W - 3.2, [[40, 32], [56, 28]]) });
+    if (options.notes) slide.addNotes(options.notes);
+    return { slide, x: LEFT, y: BODY_Y, w: BODY_W, h: BODY_H };
+  };
+
+  const cover = (options) => {
+    tools.checkCover(options);
+    const { heading, subtitle, presenter, role, image, alt, icon, notes } = options;
+    const slide = pres.addSlide({ masterName: 'COVER' });
+    corners(slide, 2.6);
+    tools.box(slide, 8.05, 1.15, 4.4, 5.3, { fill: p.light, line: null, radius: 0.12 });
+    if (image) {
+      tools.placeCover(slide, image, alt, 7.8, 0.9, 4.4, 5.3);
+    } else {
+      tools.placeIcon(slide, icon, p.main, 9.35, 2.9, 1.8);
+    }
+    slide.addText(heading, { placeholder: 'title', fontSize: titleSize(heading, 6.5, [[30, 48], [60, 38]]) });
+    if (subtitle) tools.label(slide, subtitle, { x: 0.9, y: 4.5, w: 6.3, h: 1.0, fontSize: 22, valign: 'top' });
+    if (presenter) {
+      slide.addText(tools.presenterRuns(presenter, role, [p.main, p.body]), { x: 0.9, y: 5.75, w: 6.3, h: 0.9, margin: 0, fontFace: fonts.body, valign: 'top' });
+    }
+    if (notes) slide.addNotes(notes);
+  };
+
+  const section = ({ heading, number, icon, notes }) => {
+    requireChars('grid.section heading', heading, 44);
+    const slide = pres.addSlide({ masterName: 'SECTION' });
+    corners(slide);
+    tools.box(slide, LEFT, 1.2, 4.2, 5.1, { fill: p.light, line: null, radius: 0.12 });
+    tools.placeIcon(slide, icon, p.main, LEFT + 1.35, 2.85, 1.5);
+    tools.box(slide, 5.7, 2.0, 1.05, 1.05, { fill: p.main, line: null, radius: 0.06 });
+    tools.label(slide, String(number).padStart(2, '0'), { x: 5.7, y: 2.0, w: 1.05, h: 1.05, fontFace: fonts.head, fontSize: 32, bold: true, color: WHITE, align: 'center', valign: 'middle' });
+    slide.addText(heading, { placeholder: 'title' });
+    if (notes) slide.addNotes(notes);
+  };
+
+  const save = async (fileName) => {
+    await tools.flush();
+    return pres.writeFile({ fileName });
+  };
+
+  return { cover, section, ...tools.bind(frame, BODY_W), save };
+};
+
+module.exports = { create, PALETTES: Object.keys(PALETTES) };

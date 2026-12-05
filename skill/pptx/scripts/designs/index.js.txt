@@ -4,6 +4,7 @@ const pattern = require('./pattern.js.txt');
 const numbered = require('./numbered.js.txt');
 const grid = require('./grid.js.txt');
 const report = require('./report.js.txt');
+const { finish } = require('./finish.js.txt');
 const { candidates } = require('./fit.js.txt');
 
 const FAMILIES = { sidepanel, storybook, pattern, numbered, grid, report };
@@ -32,7 +33,7 @@ const choose = ({ family, palette, topic, mood, avoid, random }) => {
   return { family: pick.family, palette: pick.palette, topics: result.topics, moods: result.moods };
 };
 
-const create = ({ family, palette, topic, mood, avoid = [], random = Math.random, ...options }) => {
+const create = ({ family, palette, topic, mood, avoid = [], animate = false, banglaFont, random = Math.random, ...options }) => {
   const chosen = choose({
     family: family || undefined,
     palette: palette || undefined,
@@ -41,11 +42,18 @@ const create = ({ family, palette, topic, mood, avoid = [], random = Math.random
     avoid,
     random,
   });
+  const deck = FAMILIES[chosen.family].create({ ...options, palette: chosen.palette, design: `${chosen.family}/${chosen.palette}`, random });
+  const save = async (fileName) => {
+    const written = await deck.save(fileName);
+    await finish(fileName, { animate, banglaFont });
+    return written;
+  };
   return {
     family: chosen.family,
     palette: chosen.palette,
     reason: { topics: chosen.topics, moods: chosen.moods },
-    ...FAMILIES[chosen.family].create({ ...options, palette: chosen.palette, design: `${chosen.family}/${chosen.palette}`, random }),
+    ...deck,
+    save,
   };
 };
 

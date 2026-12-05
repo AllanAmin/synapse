@@ -7,8 +7,10 @@ Run with python-pptx installed and pptxgenjs, react-icons, react, react-dom and 
     python -m pytest tests/skill/pptx/test_designs.py
 """
 import json
+import re
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -213,7 +215,7 @@ d.save(%s).then(() => process.exit(0));
     texts = [' '.join(shape.text_frame.text for shape in slide.shapes if shape.has_text_frame) for slide in slides]
     assert 'Five' in texts[0] and 'Done' in texts[1] and 'Someone' in texts[2]
     assert 'Source: https://example.org/talk' in texts[2]
-    assert 'MA' in texts[3] and 'SP' in texts[3]
+    assert 'AA' in texts[3] and 'SP' in texts[3]
 
 
 @pytest.mark.parametrize(
@@ -329,3 +331,43 @@ d.save(%s).then(() => process.exit(0));
     texts = [' '.join(shape.text_frame.text for shape in slide.shapes if shape.has_text_frame) for slide in Presentation(str(path)).slides]
     assert 'Source:' not in texts[1]
     assert 'Head of IT' in texts[1]
+
+
+FINISH = """
+const { create } = require(%s);
+const d = create({ title: 'T', family: 'grid', palette: 'slate', animate: %s });
+d.cover({ heading: %s, icon: 'LuCpu' });
+d.points({ heading: %s, items: [%s, 'Second point'] });
+d.save(%s).then(() => process.exit(0));
+"""
+
+
+def build_finished(design, tmp_path, animate, heading, item):
+    path = tmp_path / 'deck.pptx'
+    script = FINISH % (design, json.dumps(animate), json.dumps(heading), json.dumps(heading), json.dumps(item), json.dumps(path.as_posix()))
+    result = node(script)
+    assert result.returncode == 0, result.stderr
+    with zipfile.ZipFile(path) as archive:
+        return [archive.read(f'ppt/slides/slide{n}.xml').decode('utf8') for n in (1, 2)]
+
+
+def test_bangla_text_gets_a_bangla_font_and_latin_keeps_its_own(design, tmp_path):
+    cover, content = build_finished(design, tmp_path, False, 'প্রযুক্তি শিল্পে এআই', 'প্রথম পয়েন্ট')
+    assert set(re.findall(r'<a:cs typeface="([^"]+)"', content)) == {'Nirmala UI'}
+    assert 'Nirmala UI' not in re.findall(r'<a:latin typeface="([^"]+)"', content)
+    assert '<p:timing' not in content
+
+
+def test_english_deck_is_left_untouched(design, tmp_path):
+    cover, content = build_finished(design, tmp_path, False, 'AI in tech', 'First point')
+    assert 'Nirmala UI' not in content
+    assert '<p:timing' not in content and '<p:transition' not in content
+
+
+def test_animate_fades_in_exactly_the_content_shapes(design, tmp_path):
+    cover, content = build_finished(design, tmp_path, True, 'AI in tech', 'First point')
+    assert '<p:transition' in cover and '<p:timing' not in cover
+    named = set(re.findall(r'<p:cNvPr id="(\d+)" name="syn-content"', content))
+    targets = set(re.findall(r'<p:spTgt spid="(\d+)"/>', content))
+    assert named and targets == named
+    assert content.count('nodeType="clickEffect"') == 1

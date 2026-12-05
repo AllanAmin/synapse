@@ -99,7 +99,7 @@ Write the script to `/mnt/data/qa/build.js.txt` and run it with `node` in the sa
 
 ```javascript
 const { create } = require('/mnt/data/skills/pptx/scripts/designs/index.js.txt');
-const d = create({ title: 'Deck title for the footer', topic: 'What the deck is about', mood: 'only if the user asked' });
+const d = create({ title: 'Deck title for the footer', topic: 'What the deck is about', mood: 'only if the user asked', animate: false });
 d.cover({ heading, subtitle, presenter, role, icon, image, alt });
 d.points({ heading, kicker, lead, items: [{ title, text, icon }], image, alt });
 d.section({ heading, number, icon });
@@ -171,8 +171,15 @@ d.save('/mnt/data/deck.pptx').then(() => console.log(d.family, d.palette));
     "Team Member" or "Person 1"; the template rejects them. With no names, leave the team slide
     out and mention in the final response that it can be added once the names are known. Leave
     `role` out rather than guessing one.
-- **Bangla text:** pass `fonts: { head, body }` to `create` with a font that covers Bangla
-  (`fc-list :lang=bn` lists them).
+- **Bangla text** needs nothing extra. When a deck contains Bangla, `save` gives Bangla
+  characters a Bangla font (Nirmala UI, which ships with Windows) and leaves English text in the
+  design's own font, so mixed Bangla and English lines both read well. Pass
+  `banglaFont: 'Name'` to `create` only when the user asks for a specific Bangla font. Write
+  Bangla in Unicode, never in Bijoy or SutonnyMJ encoding.
+- **Animation only when asked.** Pass `animate: true` to `create` when the user asks for
+  animation or transitions. Every slide then fades in, and on each content slide one click fades
+  the content in after the title. Without the request, leave it out: many presenters dislike
+  clicking through animations.
 - **Fall back** to a hand-written pptxgenjs script, following the gotchas below, if `require`
   fails because a package is missing, or if a slide the user asked for fits none of the calls.
   Say so in the final response.

@@ -6,9 +6,12 @@ const {
   requireChars,
   requireItems,
 } = require('./base.js.txt');
+const { CONTENT_NAME } = require('./finish.js.txt');
 
 const PLACEHOLDER_NAME =
   /^(team\s*)?(member|person|name|speaker|presenter|student|author)(\s+(\d+|one|two|three|four|five|six|[a-f]))?$|^(john|jane)\s+(doe|smith)$|lorem|ipsum|placeholder|^(tbd|tba|n\/?a|x+|\?+)$|^[[<{(].*[\]>})]$/i;
+
+const HONORIFIC = /^(md|mohd|mr|mrs|ms|dr|prof|engr|sk|মোঃ|মোহাম্মদ|মুহাম্মদ|মোছাঃ|মোসাঃ|ডঃ|ডা|প্রফেসর|ইঞ্জিঃ|শেখ)\.?:?$/iu;
 
 const normalize = (item) => (typeof item === 'string' ? { text: item } : item);
 
@@ -66,15 +69,46 @@ const kit = ({ pres, family, theme, fonts, random = Math.random }) => {
   const label = (slide, text, options) =>
     slide.addText(text, { margin: 0, fontFace: fonts.body, color: theme.body, ...options });
 
-  const placeIcon = (slide, name, color, x, y, size) =>
-    pending.push(async () =>
-      slide.addImage({ data: await iconImage(name ?? FALLBACK_ICON, color), x, y, w: size, h: size, altText: '' }),
-    );
+  let naming = false;
+  const named = () => (naming ? { objectName: CONTENT_NAME } : {});
 
-  const placeCover = (slide, path, alt, x, y, w, h, rounding = false) =>
+  const placeIcon = (slide, name, color, x, y, size) => {
+    const tag = named();
     pending.push(async () =>
-      slide.addImage({ data: await coverImage(path, w, h), x, y, w, h, rounding, altText: alt }),
+      slide.addImage({ data: await iconImage(name ?? FALLBACK_ICON, color), x, y, w: size, h: size, altText: '', ...tag }),
     );
+  };
+
+  const placeCover = (slide, path, alt, x, y, w, h, rounding = false) => {
+    const tag = named();
+    pending.push(async () =>
+      slide.addImage({ data: await coverImage(path, w, h), x, y, w, h, rounding, altText: alt, ...tag }),
+    );
+  };
+
+  const ADDERS = { addText: 1, addShape: 1, addImage: 0, addChart: 2, addTable: 1 };
+
+  /** Names every shape a content call draws, so the finishing step can animate exactly those. */
+  const drawNamed = (slide, draw) => {
+    const originals = Object.keys(ADDERS).map((method) => [method, slide[method]]);
+    originals.forEach(([method, original]) => {
+      slide[method] = (...args) => {
+        const at = ADDERS[method];
+        const copy = [...args];
+        copy[at] = { ...(copy[at] ?? {}), objectName: CONTENT_NAME };
+        return original.apply(slide, copy);
+      };
+    });
+    naming = true;
+    try {
+      return draw();
+    } finally {
+      naming = false;
+      originals.forEach(([method, original]) => {
+        slide[method] = original;
+      });
+    }
+  };
 
   const box = (slide, x, y, w, h, options = {}) => {
     const { fill = theme.card, line = theme.cardLine, radius = 0.08, transparency = 0 } = options;
@@ -686,7 +720,10 @@ const kit = ({ pres, family, theme, fonts, random = Math.random }) => {
     }
   };
 
-  const lettersOf = (name) => String(name).split(/\s+/).filter((part) => /^\p{L}/u.test(part));
+  const lettersOf = (name) =>
+    String(name)
+      .split(/\s+/)
+      .filter((part) => /^\p{L}/u.test(part) && !HONORIFIC.test(part));
 
   const initials = (name) =>
     lettersOf(name)
@@ -793,7 +830,7 @@ const kit = ({ pres, family, theme, fonts, random = Math.random }) => {
           checkLayout(name, options, available);
           const area = frame(name, options);
           const rest = Object.fromEntries(Object.entries(options).filter(([key]) => !consumed.includes(key)));
-          lastShape = draw(area, rest);
+          lastShape = drawNamed(area.slide, () => draw(area, rest));
           shapeUses[lastShape] = (shapeUses[lastShape] ?? 0) + 1;
         },
       ]),

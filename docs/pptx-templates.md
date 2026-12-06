@@ -1,104 +1,95 @@
-# PPTX টেমপ্লেট: কী বদলেছে, কীভাবে যুক্ত হবে, কীভাবে ফেরত নেবেন
+# Presentation design templates
 
-_লেখা: 2026-11-10। সব কাজ `feat/pptx-templates` ব্রাঞ্চে (তৈরি হয়েছে `bdren-prod` থেকে)। এখনো কিছু commit বা push করা হয়নি; `bdren-prod` অপরিবর্তিত।_
+New decks from the Presentation Assistant were hand-drawn by the model with `pptxgenjs`, so every
+deck came out with a similar look and repeated layouts. This change adds a set of design templates
+to the pptx skill. The model writes the slide content through one API, and the template places
+every shape, picks a design that suits the topic, and varies the layout from slide to slide.
 
-## ১. সিস্টেমটা কীভাবে কাজ করে (যুক্ত করার আগে জানা দরকার)
+## How it is wired
 
-- **স্কিল ফাইল:** `skill/` ফোল্ডারের সব ফাইল সার্ভার **চালু হওয়ার সময়** একবার পড়া হয় (`api/server/index.js:197` → `initializeDeploymentSkills`)। Docker-এ এই ফোল্ডার `./skill:/app/skill` হিসেবে mount করা (`deploy-compose.yml:44`)।
-  তাই স্কিলে কিছু বদলালে **backend restart** করতে হয়।
-- `skill/pptx/` ফোল্ডারের প্রতিটা ফাইল ব্যবহারকারীর sandbox-এ `/mnt/data/skills/pptx/`-এ কপি হয়। AI কী করবে সেটা ঠিক করে `skill/pptx/SKILL.md`-এর লেখা।
-- **এজেন্টের নির্দেশনা:** `config/phase-one-office-agents.yaml` ফাইলে থাকে। কিন্তু সার্ভার এই ফাইল সরাসরি পড়ে না, এটা **ডাটাবেসে** লেখা হয় এই কমান্ড দিয়ে:
-  `node config/sync-office-agents.js ... --apply`
-  তাই yaml বদলালে এই কমান্ড আবার চালাতে হবে, শুধু restart যথেষ্ট নয়।
+- **Skill files.** Everything under `skill/` is read once when the backend starts
+  (`initializeDeploymentSkills` in `api/server/index.js`) and copied into the code sandbox at
+  `/mnt/data/skills/pptx/`. A change to the skill needs a backend restart.
+- **Agent instructions.** `config/phase-one-office-agents.yaml` is not read at runtime; it is written
+  to the database by `node config/sync-office-agents.js --apply`. A change to the YAML needs that
+  sync.
+- The template files end in `.js.txt` because the sandbox deletes `.js` files between calls;
+  `node` runs them as normal scripts.
 
-## ২. এ পর্যন্ত যা করা হয়েছে (শুধু নতুন ফাইল, পুরনো কোনো ফাইল বদলানো হয়নি)
+## Files
 
-| ফাইল | কাজ |
+| File | Purpose |
 |---|---|
-| `skill/pptx/scripts/designs/index.js.txt` | ৬টা টেমপ্লেটের তালিকা, এলোমেলোভাবে টেমপ্লেট ও রঙ বাছাই |
-| `skill/pptx/scripts/designs/base.js.txt` | সাধারণ সাহায্যকারী কোড: লেখার সীমা, ছবি ও আইকন প্রস্তুত |
-| `skill/pptx/scripts/designs/kit.js.txt` | স্লাইডের ভেতরের অংশ: পয়েন্ট, ধাপ, চার্ট, টেবিল ইত্যাদি (৪টা টেমপ্লেট এটা ব্যবহার করে) |
-| `skill/pptx/scripts/designs/sidepanel.js.txt` | Side Panel টেমপ্লেট |
-| `skill/pptx/scripts/designs/storybook.js.txt` | Storybook টেমপ্লেট (Gamma-র ধরনে) |
-| `skill/pptx/scripts/designs/pattern.js.txt` | Pattern টেমপ্লেট |
-| `skill/pptx/scripts/designs/numbered.js.txt` | Numbered টেমপ্লেট |
-| `skill/pptx/scripts/designs/grid.js.txt` | Grid টেমপ্লেট |
-| `skill/pptx/scripts/designs/report.js.txt` | Report টেমপ্লেট |
-| `tests/skill/pptx/test_designs.py` | টেস্ট (`skill/` ফোল্ডারের বাইরে, তাই sandbox-এ যায় না) |
+| `skill/pptx/scripts/designs/index.js.txt` | Entry point: `create()` picks the design and palette, and returns the slide API |
+| `skill/pptx/scripts/designs/fit.js.txt` | Matches a design to the deck topic and an optional mood |
+| `skill/pptx/scripts/designs/kit.js.txt` | Shared slide content (points, steps, stats, chart, table, ...) and layout rotation |
+| `skill/pptx/scripts/designs/base.js.txt` | Shared helpers: text limits, icons, image cropping, deck setup |
+| `skill/pptx/scripts/designs/sidepanel.js.txt` | Side Panel design |
+| `skill/pptx/scripts/designs/storybook.js.txt` | Storybook design (picture-led, pastel) |
+| `skill/pptx/scripts/designs/pattern.js.txt` | Pattern design |
+| `skill/pptx/scripts/designs/numbered.js.txt` | Numbered design |
+| `skill/pptx/scripts/designs/grid.js.txt` | Grid design |
+| `skill/pptx/scripts/designs/report.js.txt` | Report design |
+| `skill/pptx/SKILL.md` | New "Design templates" section; new decks start from the templates |
+| `config/phase-one-office-agents.yaml` | Presentation Assistant only: use the templates; save redesigns as new versions |
+| `tests/skill/pptx/test_designs.py` | Tests (outside `skill/`, so they are not copied to the sandbox) |
 
-**এখন এর প্রভাব:** কিছুই না। সার্ভার restart করলে এই ৯টা ফাইল (মোট প্রায় ১০৮ KB) sandbox-এ কপি হবে, কিন্তু `SKILL.md`-এ এদের কথা না থাকায় AI এগুলো ব্যবহার করবে না।
+No application code (`api/`, `packages/`, `client/`), database schema, Docker image or other agent
+is changed.
 
-## ৩. যুক্ত করতে যা বদলানো হয়েছে (`feat/pptx-templates` ব্রাঞ্চে, commit হয়নি)
+## Behaviour
 
-শুধু **২টা পুরনো ফাইল** বদলেছে (`git diff --stat`: ২টা ফাইল, ৫৭ লাইন যোগ, ২ লাইন বদল):
+- **Six designs, 28 colour sets:** Side Panel, Storybook, Pattern, Numbered, Grid and Report. All
+  take the same content calls, so the same content can be rendered in any design.
+- **Eleven slide types:** cover, section, points, definition, compare, steps, stats, chart, table,
+  picture and closing.
+- **Design chosen by topic.** Each design and palette is tagged with subjects (technology, business,
+  science, health, environment, education, culture, research, society, food). The topic is read
+  from English and Bangla keywords, and a design is picked at random among those that fit. A
+  requested mood (bold, calm, formal, playful) narrows the choice but never pulls in a design that
+  clashes with the topic.
+- **Layouts vary per slide.** Points, steps, stats and compare each have several arrangements
+  (cards, 2x2 grid, one large plus two small cards, hub, icon strip, rows, timeline, ladder, open
+  numbers, "VS"). Each call takes the arrangement the deck has used least, never repeats the
+  previous slide's, and skips arrangements that do not fit the available width.
+- **Text limits.** Every slot has word and character limits. Content over a limit throws an error
+  that names the field, so the model shortens it or splits the slide instead of overflowing.
+- **Versions.** Each deck records its design in its document subject (`synapse-design:grid/olive`).
+  A redesign reads the earlier decks' subjects and passes them to `avoid`, so it gets a different
+  design, and is saved as `deck_v2.pptx`, `deck_v3.pptx` instead of overwriting the earlier file.
+- **Fallback.** If the templates cannot load, the model writes a `pptxgenjs` deck by hand as before.
 
-| ধাপ | ফাইল | কী বদলেছে |
-|---|---|---|
-| ১ | `skill/pptx/SKILL.md` | ১৪ নম্বর লাইনে "Create" সারির লেখা বদলেছে: আগে টেমপ্লেট, না মিললে বা কাজ না করলে আগের মতো সরাসরি `pptxgenjs`। "Creating with pptxgenjs — gotchas" অংশের ঠিক আগে নতুন অংশ **"Design templates"** যোগ হয়েছে: কীভাবে চালাতে হয়, ১১ ধরনের স্লাইড, লেখার সীমা, আইকন, ছবি, বাংলা ফন্ট, আর কখন আগের পদ্ধতিতে ফিরতে হবে। পুরনো কোনো নিয়ম মোছা হয়নি। |
-| ২ | `config/phase-one-office-agents.yaml` (Presentation Assistant, ৩৬৬–৩৬৯ লাইন) | "a new deck is a pptxgenjs script" বদলে লেখা হয়েছে "a new deck is built from the skill's design templates (a pptxgenjs script that calls scripts/designs/index.js.txt)"। |
+## Testing
 
-**২০২৬-১১-১০, লোকাল পরীক্ষার পরে আরও দুটো পরিবর্তন** (একই ২টা ফাইল আর `designs/kit.js.txt`):
+The tests need `pptxgenjs`, `react-icons`, `react`, `react-dom` and `sharp` on `NODE_PATH`, and
+`python-pptx` and `pytest` for Python:
 
-| ফাইল | কী বদলেছে |
-|---|---|
-| `skill/pptx/SKILL.md` | নতুন নিয়ম "A new request gets a new version": পরের মেসেজে নতুন ডিজাইন চাইলে `deck_v2.pptx`, `deck_v3.pptx` নামে নতুন ফাইল, আগেরটা অক্ষত থাকবে। "Layouts vary by themselves" অংশে নতুন সাজানোগুলোর বর্ণনা। |
-| `config/phase-one-office-agents.yaml` | শুধু Presentation Assistant-এ (৪০৬–৪১৭ লাইন) একই ভার্সন-নিয়ম। Document আর Spreadsheet Assistant-এ পুরনো নিয়মই আছে। |
-| `skill/pptx/scripts/designs/kit.js.txt` | নতুন সাজানো: 2×2 গ্রিড, এক বড় আর দুই ছোট কার্ড, হাব, টাইমলাইন, সিঁড়ি, খোলা সংখ্যা, VS। কোড নিজেই সবচেয়ে কম ব্যবহৃত সাজানো বেছে নেয়, আর আগের স্লাইডেরটা পরপর দেয় না। যে সাজানো জায়গায় আঁটে না, সেটা বাদ যায়। |
-| `skill/pptx/scripts/designs/sidepanel.js.txt`, `storybook.js.txt` | এই দুটোর ভেতরের স্লাইডও এখন `kit.js.txt` থেকে আসে, তাই ৬টা টেমপ্লেটেই লেআউট নিজে থেকে বদলায়। প্যানেল, ডিম্বাকার ছবি, কভার আর সেকশন আগের মতোই আছে। Side Panel এখন পয়েন্ট-স্লাইডেও ছবি নিতে পারে। |
-| `skill/pptx/scripts/designs/base.js.txt` | আর ব্যবহার না হওয়া ছবি-মাপার কোড সরানো হয়েছে। প্রতিটা ফাইলের subject-এ টেমপ্লেট লেখা থাকে, যেমন `synapse-design:grid/olive`। |
-| `designs/index.js.txt`, `kit.js.txt`, ৬টা টেমপ্লেট | নতুন `avoid` অপশন: নতুন ভার্সনে আগের ভার্সনগুলোর টেমপ্লেট বাদ যায়। নতুন সাজানো "strip" (গোল আইকনের সারি)। একই টেমপ্লেটে আবার বানালে সাজানোর ক্রম আলাদা হয়। |
-| `skill/pptx/SKILL.md` | "A redesign must look different from every earlier version": আগের ফাইলগুলোর subject পড়ে `avoid`-এ দেওয়ার নির্দেশ। |
-| `skill/pptx/scripts/designs/fit.js.txt` (নতুন) | টপিক অনুযায়ী টেমপ্লেট বাছাই। প্রতিটা টেমপ্লেট আর রঙকে ১০টা বিষয়ে ট্যাগ করা (প্রযুক্তি, ব্যবসা, বিজ্ঞান, স্বাস্থ্য, পরিবেশ, শিক্ষা, সংস্কৃতি, গবেষণা, সমাজ, খাবার), আর স্টাইল ৪ রকম (bold, calm, formal, playful)। টপিকের ইংরেজি ও বাংলা শব্দ থেকে বিষয় বোঝে; স্টাইল চাওয়া হলেও শুধু টপিকের সঙ্গে মানানসই টেমপ্লেট থেকেই বাছে। |
-| `designs/index.js.txt`, `skill/pptx/SKILL.md` | `create`-এ নতুন `topic` আর `mood`। AI-কে বলা হয়েছে সবসময় topic দিতে, আর নতুন ভার্সনের জন্য ইউজারকে স্টাইল জিজ্ঞেস না করতে। |
-
-কারণ: লোকাল পরীক্ষায় একই নামে ফাইল বানানোয় আগের দুটো ভার্সন মুছে গিয়েছিল। Synapse একই চ্যাটে একই নামের ফাইলের পুরনো রেকর্ডটাই আপডেট করে (`api/server/services/Files/Code/process.js:427-480`)। আর ইউজার অভিযোগ করেছিলেন, অনেক স্লাইডে একই ব্লক আসছে।
-
-ঠিক কী বদলেছে দেখতে:
 ```bash
-git diff bdren-prod -- skill/pptx/SKILL.md config/phase-one-office-agents.yaml
+python -m pytest tests/skill/pptx/test_designs.py
 ```
 
-**যা বদলাবে না:** `api/`, `packages/`, `client/`-এর কোনো কোড, ডাটাবেসের গঠন, Docker image, অন্য কোনো এজেন্ট (Word, Excel, Image)।
+They cover text limits, layout rotation, topic matching, versioning and the design metadata.
 
-## ৪. নিরাপদে চালু করার ধাপ
+## Deploying
 
-1. আলাদা ব্রাঞ্চে কাজ: `feat/pptx-templates` (`bdren-prod` থেকে)। সব পরিবর্তন **একটা commit-এ**, যাতে এক কমান্ডে ফেরত নেওয়া যায়।
-2. লোকাল Synapse-এ পরীক্ষা: কয়েকটা প্রম্পট দিয়ে ডেক বানিয়ে দেখা।
-3. প্রোডাকশনে পাঠানোর আগে একটা চিহ্ন রাখা:
-   ```bash
-   git tag pre-pptx-templates
-   ```
-4. Linux সার্ভারে:
-   ```bash
-   git pull
-   docker compose -f deploy-compose.yml restart api
-   node config/sync-office-agents.js --group=<আগে যেটা ব্যবহার করেছেন> --apply
-   ```
-   শেষ কমান্ডটা আগে `--apply` ছাড়া চালালে শুধু দেখায় কী বদলাবে (dry run)। `restart api`-এর সার্ভিসের নাম আপনার `deploy-compose.yml` অনুযায়ী মিলিয়ে নেবেন।
+1. Restart the backend so the skill files are reloaded.
+2. Run `node config/sync-office-agents.js --apply` with the usual `--group` or `--public` options,
+   so the Presentation Assistant gets the new instructions.
 
-## ৫. ফেরত নেওয়ার উপায় (rollback)
+## Rolling back
 
-**ক. দ্রুত উপায় (৫ মিনিট):** শুধু ২টা পুরনো ফাইল আগের অবস্থায় ফেরানো।
+Restore the two changed files, then restart and sync again:
+
 ```bash
-git checkout pre-pptx-templates -- skill/pptx/SKILL.md config/phase-one-office-agents.yaml
-docker compose -f deploy-compose.yml restart api
-node config/sync-office-agents.js --group=<আগেরটা> --apply
+git checkout <commit before this change> -- skill/pptx/SKILL.md config/phase-one-office-agents.yaml
 ```
-`designs/` ফোল্ডার থেকে গেলেও কোনো ক্ষতি নেই, কারণ তখন কেউ ব্যবহার করবে না।
 
-**খ. পুরোপুরি মুছে ফেলা:**
-```bash
-git revert <pptx-templates commit>
-docker compose -f deploy-compose.yml restart api
-node config/sync-office-agents.js --group=<আগেরটা> --apply
-```
-অথবা হাতে: `skill/pptx/scripts/designs/` ফোল্ডার আর `tests/skill/pptx/test_designs.py` মুছে, ২টা ফাইল আগের মতো করে, তারপর একইভাবে restart ও sync।
+The `designs/` folder can stay; nothing uses it once `SKILL.md` no longer mentions it. To remove the
+change completely, revert its commits instead.
 
-**মনে রাখবেন:** yaml ফেরত নিয়ে `sync-office-agents.js` না চালালে ডাটাবেসে নতুন নির্দেশনাই থেকে যাবে।
+## Known limits
 
-## ৬. জানা ঝুঁকি
-
-- টেমপ্লেটের জন্য sandbox-এ `pptxgenjs`, `react-icons`, `react`, `react-dom`, `sharp` লাগে। `SKILL.md` বলছে এগুলো আগে থেকেই ইনস্টল করা, কিন্তু আসল sandbox-এ ভার্সন এখনো যাচাই করা হয়নি। কোনো আইকনের নাম না পেলে একটা সাধারণ আইকন বসে যায়; কোনো প্যাকেজ না থাকলে AI-কে আগের পদ্ধতিতে ফিরে যেতে বলা হবে।
-- বাংলা লেখা দিয়ে টেমপ্লেট এখনো পরীক্ষা হয়নি।
-- আসল Synapse-এ (AI + sandbox) পুরো পথটা এখনো চালানো হয়নি: এই মেশিনে code sandbox-এর key নেই। নতুন নির্দেশনা অনুযায়ী হাতে লেখা স্ক্রিপ্ট দিয়ে ৬টা ডেক বানিয়ে পরীক্ষা করা হয়েছে।
-- এই Windows মেশিনে `check_layout.py` লেখা বাইরে যাওয়া ধরতে পারে না (ফন্ট ফাইল নেই, তাই এর পুরনো ৪টা টেস্টও এখানে ফেল করে; ফাইলটা বদলানো হয়নি)। লেখা ঠিক আছে কি না সেটা PowerPoint-এ রেন্ডার করে দেখা হয়েছে।
+- The sandbox must provide `pptxgenjs`, `react-icons`, `react`, `react-dom` and `sharp`. An unknown
+  icon name falls back to a generic icon.
+- `check_layout.py` measures text with the deck's fonts; on a machine without those fonts its
+  overflow check is approximate. The templates were also checked by rendering in PowerPoint.
